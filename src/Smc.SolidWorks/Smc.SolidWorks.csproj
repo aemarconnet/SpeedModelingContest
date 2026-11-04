@@ -18,6 +18,7 @@
       <Private>true</Private>
     </Reference>
     <Reference Include="WindowsBase" />
+    <Reference Include="System.Drawing" />
     <Reference Include="Microsoft.CSharp" />
   </ItemGroup>
   <ItemGroup>

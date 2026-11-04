@@ -6,6 +6,8 @@ using Newtonsoft.Json;
 using Smc.App.Drawings;
 using Smc.Core;
 using Smc.SolidWorks;
+using Smc.SolidWorks.Fixtures;
+using Smc.SolidWorks.Grading;
 
 namespace Smc.App
 {
@@ -35,6 +37,10 @@ namespace Smc.App
                         return SpikeSolidWorks(args);
                     case "spike-pdf":
                         return SpikePdf(args);
+                    case "grade":
+                        return Grade(args);
+                    case "test-grading":
+                        return TestGrading(args);
                     default:
                         Usage();
                         return 2;
@@ -53,6 +59,99 @@ namespace Smc.App
             Console.WriteLine("  SpeedModelingContest.exe version");
             Console.WriteLine("  SpeedModelingContest.exe spike-sw [--keep-open] [--out report.json]");
             Console.WriteLine("  SpeedModelingContest.exe spike-pdf <drawing.pdf> <outputFolder> [--width 1600] [--out report.json]");
+            Console.WriteLine("  SpeedModelingContest.exe grade --key <key.SLDPRT> --part <part.SLDPRT> [--overlay-dir <folder>] [--no-overlay] [--out report.json] [--keep-open]");
+            Console.WriteLine("  SpeedModelingContest.exe test-grading <fixturesFolder> [--rebuild] [--no-overlay-files] [--out report.json] [--keep-open]");
+        }
+
+        // Grades one part against one key, like a station will after Submit.
+        private static int Grade(string[] args)
+        {
+            var key = Option(args, "--key");
+            var part = Option(args, "--part");
+            if (key == null || part == null)
+            {
+                Usage();
+                return 2;
+            }
+            key = Path.GetFullPath(key);
+            part = Path.GetFullPath(part);
+            var overlayDir = Option(args, "--overlay-dir");
+            var options = new GradeOptions { RunOverlay = !Has(args, "--no-overlay") };
+            if (overlayDir != null)
+            {
+                Directory.CreateDirectory(overlayDir);
+                var stem = Path.Combine(Path.GetFullPath(overlayDir), "OVERLAY_" + Path.GetFileNameWithoutExtension(part));
+                options.OverlayPartPath = stem + ".SLDPRT";
+                options.OverlayImagePath = stem + ".png";
+            }
+
+            GradeReport report;
+            using (var session = new SwSession())
+            {
+                try
+                {
+                    report = session.GradeFilesAsync(key, part, options).GetAwaiter().GetResult();
+                }
+                finally
+                {
+                    if (!Has(args, "--keep-open")) session.ExitIfLaunchedAsync().GetAwaiter().GetResult();
+                }
+            }
+
+            var v = report.Verdict;
+            Console.WriteLine("Tier {0}{1}: {2}", v.Tier, v.NeedsReview ? " (needs review)" : "", v.Reason);
+            Console.WriteLine("  mass   {0:F3} g vs key {1:F3} g ({2:0.####}%)", report.Part.MassG, report.Key.MassG, report.MassDevPct);
+            Console.WriteLine("  volume {0:F3} mm3 vs key {1:F3} mm3 ({2:0.####}%)", report.Part.VolumeMm3, report.Key.VolumeMm3, report.VolumeDevPct);
+            if (report.Overlay != null)
+                Console.WriteLine("  overlap {0:0.###}% ({1}), missing {2:F1} mm3, extra {3:F1} mm3",
+                    report.Overlay.OverlapPct, report.Overlay.Alignment, report.Overlay.MissingMm3, report.Overlay.ExtraMm3);
+            foreach (var n in report.Notes) Console.WriteLine("  note: " + n);
+            Console.WriteLine("  {0} ms (measure {1}, overlay {2})", report.TotalMs, report.MeasureMs, report.OverlayMs);
+            WriteJson(Option(args, "--out"), report);
+            return 0;
+        }
+
+        // Builds the M1 fixture parts if needed and grades each against the key.
+        private static int TestGrading(string[] args)
+        {
+            if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal))
+            {
+                Usage();
+                return 2;
+            }
+            var folder = Path.GetFullPath(args[1]);
+            FixtureRunReport report;
+            using (var session = new SwSession())
+            {
+                try
+                {
+                    report = session.TestGradingAsync(folder, Has(args, "--rebuild"), !Has(args, "--no-overlay-files")).GetAwaiter().GetResult();
+                }
+                finally
+                {
+                    if (!Has(args, "--keep-open")) session.ExitIfLaunchedAsync().GetAwaiter().GetResult();
+                }
+            }
+
+            Console.WriteLine("{0}; fixtures in {1}", report.SolidWorks, report.Folder);
+            Console.WriteLine("Key: {0:F3} g, {1:F3} mm3 (analytic {2:F3} mm3) {3}", report.KeyMassG, report.KeyVolumeMm3,
+                report.ExpectedKeyVolumeMm3, report.KeyVolumeOk ? "OK" : "MISMATCH");
+            foreach (var n in report.BuildNotes) Console.WriteLine("build note: " + n);
+            Console.WriteLine("{0,-14} {1,4} {2,4} {3,9} {4,9} {5,8} {6,7}  {7}", "fixture", "want", "got", "error%", "overlap%", "ms", "result", "detail");
+            foreach (var r in report.Results)
+            {
+                var g = r.Report;
+                Console.WriteLine("{0,-14} {1,4} {2,4} {3,9} {4,9} {5,8} {6,7}  {7}",
+                    r.Name, r.ExpectedTier, g != null ? g.Verdict.Tier.ToString() : "-",
+                    g != null ? g.Verdict.ErrorPct.ToString("0.####") : "-",
+                    g?.Overlay != null ? g.Overlay.OverlapPct.ToString("0.###") : "-",
+                    g != null ? g.TotalMs.ToString() : "-",
+                    r.Passed ? "PASS" : "FAIL",
+                    r.Passed ? (g?.Overlay?.Alignment ?? "") : r.Problem);
+            }
+            Console.WriteLine("{0} in {1:F0} s.", report.Passed ? "Grading tests PASSED" : "Grading tests FAILED", report.TotalMs / 1000.0);
+            WriteJson(Option(args, "--out"), report);
+            return report.Passed ? 0 : 1;
         }
 
         // Connects (starting SolidWorks if needed), runs the smoke test, and

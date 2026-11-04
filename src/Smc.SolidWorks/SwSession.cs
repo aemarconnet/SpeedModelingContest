@@ -2,6 +2,9 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Smc.Core;
+using Smc.SolidWorks.Fixtures;
+using Smc.SolidWorks.Grading;
 
 namespace Smc.SolidWorks
 {
@@ -50,9 +53,41 @@ namespace Smc.SolidWorks
                     c.Revision?.ToString() ?? c.RevisionText, c.ProcessId,
                     c.Launched ? "started by this app" : "attached to running instance"),
             });
+            report.Steps.Add(new SmokeStep
+            {
+                Name = "Version supported",
+                Ok = c.Revision?.IsSupported == true,
+                Detail = "needs SOLIDWORKS " + SolidWorksRevision.MinimumSupportedYear + " or newer",
+            });
             SmokeTest.Run(c, report);
             return report;
         });
+
+        /// <summary>Grades one part file against one key file (the `grade` CLI verb).</summary>
+        public Task<GradeReport> GradeFilesAsync(string keyPath, string partPath, GradeOptions options) => worker.Run(() =>
+        {
+            var c = RequireSupported(Connect(allowLaunch: true));
+            var ops = new BodyOps(c.App);
+            var key = GradingKey.Load(c.App, keyPath, ops);
+            return Grader.GradeFile(c.App, key, partPath, options, ops);
+        });
+
+        /// <summary>Builds (if needed) and grades the M1 fixture set (the `test-grading` CLI verb).</summary>
+        public Task<FixtureRunReport> TestGradingAsync(string folder, bool rebuild, bool writeOverlays) => worker.Run(() =>
+        {
+            var c = RequireSupported(Connect(allowLaunch: true));
+            return FixtureSuite.Run(c.App, folder, rebuild, writeOverlays, c.Revision?.ToString() ?? c.RevisionText);
+        });
+
+        private static SwConnection RequireSupported(SwConnection c)
+        {
+            if (c.Revision == null || !c.Revision.IsSupported)
+            {
+                throw new SwConnectException(string.Format("{0} is not supported; the contest app needs SOLIDWORKS {1} or newer.",
+                    c.Revision?.ToString() ?? "SolidWorks " + c.RevisionText, SolidWorksRevision.MinimumSupportedYear));
+            }
+            return c;
+        }
 
         /// <summary>
         /// Closes SolidWorks only if this app started it, never a session the

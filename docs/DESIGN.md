@@ -159,7 +159,7 @@ event's submissions can also be batch-graded with the macro afterwards.
   "revealMassOnResult": false,
   "consentText": null,
   "integrity": {
-    "forbiddenFeatureTypes": ["Imported", "BaseBody", "Stock"],
+    "forbiddenFeatureTypes": ["BaseBody", "Stock", "Imported"],
     "minPlausibleSeconds": 120
   },
   "adminPasswordCheck": "<PBKDF2 verifier>",
@@ -318,8 +318,9 @@ this on the Ready screen. The exact API calls are a Milestone 2 spike
 3. If attaching fails while `SLDWORKS.exe` is running, the station shows:
    "Close SolidWorks and let the contest app start it."
 4. Version: `RevisionNumber()` returns e.g. `"34.3.2"`, so the year is
-   major + 1992. Stations below the minimum version refuse to start an
-   attempt. **[Open, Q5]**
+   major + 1992. The minimum is **SOLIDWORKS 2022** (major 30)
+   **[Agreed]**. Stations below it refuse to start an attempt, and the
+   grader refuses to run.
 
 ### 6.2 Version tolerance [Agreed: versions vary]
 
@@ -440,8 +441,15 @@ every change; hundreds of rows take microseconds.
   compared to the attempt's start time on the same PC, so time zones
   don't matter.
 - The feature type list is configurable because type names vary between
-  versions. The Milestone 1 probe confirms the exact strings on 2026
-  with an imported STEP body, an Insert Part, and a pasted sketch.
+  versions. **M1 probe on 2026 SP3.2:**
+  - An imported Parasolid body, and a body added through the API, both
+    show as `BaseBody` (feature name `Imported1`), not `Imported`.
+  - Insert > Part shows as `Stock` and also lists the source file as an
+    external reference, so it trips two checks.
+  - The default list is now `BaseBody`, `Stock`, `Imported`.
+  - `DateCreated` comes back in the PC's locale format (e.g.
+    `11/4/2026 4:22:31 PM`), so M3 parses it with the current culture.
+  - Pasted sketches are not yet probed.
 - Copy-pasted features can't be detected reliably. The feature record
   and timestamps are the admin's evidence.
 
@@ -709,6 +717,37 @@ report to the clipboard, like the macro's `ReportFailure`.
   volumes, and closes cleanly.
 - PDF spike: switched to PDFium (section 14).
 
+**M1 status: done (2026-11-04).**
+- The grading engine is ported to `Smc.SolidWorks/Grading`, and the
+  tier rules and square-turn candidates to `Smc.Core` (53 unit tests).
+- `grade` and `test-grading` CLI verbs.
+- `test-grading` builds a key plus 13 variants through the API, so they
+  open on any supported version, then grades them. 13/13 pass on
+  SOLIDWORKS 2026 SP3.2 in 120 s (3.4-6 s per part, including the
+  difference part and PNG). The key volume matches the analytic value
+  exactly.
+
+| Fixture | Result |
+|---|---|
+| exact, rotated-top, offset-origin, two-bodies | Tier 1, 100% overlap |
+| hole 50.01 | Tier 1, 0.0044% error |
+| hole 50.2 | Tier 2, 0.087% error |
+| thick-42 | Tier 3, 5% error |
+| hole shifted 30 mm | Tier 3, 0% error but 85.6% overlap: the shape gate works |
+| no material | Tier 3, mass 63% low, shape 100% |
+| inches | Tier 3, SCALE note |
+| imported, body-feature, derived | Tier 1 geometry, integrity flags |
+
+M1 observations:
+- A 5 µm ring (hole 50.01) is dropped as a sliver, so it reports 100%
+  overlap. That's the macro's behaviour, and Tier 1's 0.01% mass/volume
+  limit still applies.
+- On symmetric parts, equal-scoring turns can be described oddly, e.g.
+  "rotated 180 deg about (0.00, 0.71, 0.71)". The geometry is right; M2
+  may prefer the smallest angle on ties.
+- The PNG framing is off-centre (800x600 vs the window's aspect); to fix
+  for the M2 result screen.
+
 ---
 
 ## 17. Open questions
@@ -719,4 +758,4 @@ report to the clipboard, like the macro's `ReportFailure`.
 | Q2 | A hard integrity failure (imported geometry, wrong part): hide pending admin review, or rank it with a visible flag? | Hide pending review |
 | Q3 | SolidWorks crash: pause the clock automatically and credit downtime? | Yes, with admin resume |
 | Q4 | Does the time limit cover the total across stages, or each stage separately? | Total |
-| Q5 | Oldest SolidWorks version to support? | Need the oldest version the contest PCs might run; the design assumes 2022 or later |
+| Q5 | Oldest SolidWorks version to support? | **Answered 2026-11-04: SOLIDWORKS 2022 or newer** |

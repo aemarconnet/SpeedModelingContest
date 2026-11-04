@@ -15,10 +15,14 @@ namespace Smc.Core
             Minor = minor;
         }
 
+        /// <summary>Oldest SOLIDWORKS the app supports (DESIGN.md 6.1, agreed 2026-11-04).</summary>
+        public const int MinimumSupportedYear = 2022;
+
         public int Major { get; }
         public int ServicePack { get; }
         public int Minor { get; }
         public int Year => Major + 1992;
+        public bool IsSupported => Year >= MinimumSupportedYear;
 
         public static bool TryParse(string? text, out SolidWorksRevision? revision)
         {

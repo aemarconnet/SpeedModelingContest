@@ -21,6 +21,16 @@ namespace Smc.Core.Tests
         }
 
         [Theory]
+        [InlineData("29.5.0", false)] // 2021
+        [InlineData("30.0.0", true)]  // 2022
+        [InlineData("34.3.2", true)]  // 2026
+        public void SupportsSolidWorks2022AndNewer(string text, bool supported)
+        {
+            Assert.True(SolidWorksRevision.TryParse(text, out var rev));
+            Assert.Equal(supported, rev!.IsSupported);
+        }
+
+        [Theory]
         [InlineData(null)]
         [InlineData("")]
         [InlineData("abc")]
