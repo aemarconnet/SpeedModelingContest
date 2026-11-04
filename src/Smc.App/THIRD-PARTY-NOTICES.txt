@@ -1,0 +1,19 @@
+Speed Modeling Contest - third-party components
+================================================
+
+PDFium (pdfium.dll)
+  PDF rendering engine from the Chromium project.
+  Licence: BSD 3-Clause and Apache License 2.0.
+  Source: https://pdfium.googlesource.com/pdfium/
+  Pre-built binaries: https://github.com/bblanchon/pdfium-binaries
+  (NuGet bblanchon.PDFium.Win32 159.0.8138, Apache-2.0)
+
+Newtonsoft.Json (Newtonsoft.Json.dll)
+  Licence: MIT. https://github.com/JamesNK/Newtonsoft.Json
+
+SOLIDWORKS API interop assemblies (SolidWorks.Interop.*.dll)
+  Redistributed unmodified as permitted by the SOLIDWORKS api\redist\redist.txt,
+  subject to the SOLIDWORKS licence terms.
+
+Full licence texts are to be bundled in a licenses\ folder before the first
+event release (DESIGN.md milestone M6).

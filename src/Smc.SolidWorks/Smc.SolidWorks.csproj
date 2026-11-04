@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Everything that talks to SOLIDWORKS. All COM objects live on SwWorker's
+       STA thread (DESIGN.md 2.2). -->
+  <PropertyGroup>
+    <RootNamespace>Smc.SolidWorks</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Embed Interop Types = false, as SOLIDWORKS recommends; the DLLs are
+         redistributable unmodified (api\redist\redist.txt) and ship with the app. -->
+    <Reference Include="SolidWorks.Interop.sldworks">
+      <HintPath>$(SolidWorksApiDir)\SolidWorks.Interop.sldworks.dll</HintPath>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="SolidWorks.Interop.swconst">
+      <HintPath>$(SolidWorksApiDir)\SolidWorks.Interop.swconst.dll</HintPath>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="WindowsBase" />
+    <Reference Include="Microsoft.CSharp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Smc.Core\Smc.Core.csproj" />
+  </ItemGroup>
+</Project>

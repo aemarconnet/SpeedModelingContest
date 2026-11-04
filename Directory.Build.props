@@ -1,0 +1,16 @@
+<Project>
+  <!-- Shared settings for every project in the solution (DESIGN.md 2.1). -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <Version>0.1.0</Version>
+    <Product>Speed Modeling Contest</Product>
+    <Deterministic>true</Deterministic>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- SolidWorks API interop DLLs come from the local install unless overridden:
+         build.ps1 -SolidWorksApiDir <folder>  or  -p:SolidWorksApiDir=<folder> -->
+    <SolidWorksApiDir Condition="'$(SolidWorksApiDir)' == ''">C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\api\redist</SolidWorksApiDir>
+  </PropertyGroup>
+</Project>

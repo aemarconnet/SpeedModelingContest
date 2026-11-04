@@ -2,18 +2,25 @@
 bin/
 obj/
 publish/
+dist/
+TestResults/
+*.binlog
 *.user
 .vs/
 
-# Per-user .NET SDK installed by dotnet-install (dev only)
+# Per-user .NET SDK installed by build.ps1 (dev only)
 tools/dotnet/
+tools/dotnet-install.ps1
 
 # Contest data - participant info and submitted models stay off GitHub
 results/
 submissions/
+data/
+logs/
 *.SLDPRT
 *.sldprt
 !reference/**/*.SLDPRT
+!tests/fixtures/**/*.SLDPRT
 
 # SOLIDWORKS lock/backup files
 ~$*

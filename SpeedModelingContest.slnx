@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Smc.Core/Smc.Core.csproj" />
+    <Project Path="src/Smc.SolidWorks/Smc.SolidWorks.csproj" />
+    <Project Path="src/Smc.App/Smc.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Smc.Core.Tests/Smc.Core.Tests.csproj" />
+  </Folder>
+</Solution>

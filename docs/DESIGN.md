@@ -77,7 +77,8 @@ flowchart LR
 | `tests/Smc.Grading.Tests` | - | Integration tests against real SolidWorks and fixture parts | yes |
 
 All target **.NET Framework 4.8**, x64. Third-party runtime DLLs:
-`Newtonsoft.Json.dll` (MIT) and the SolidWorks interop DLLs.
+`Newtonsoft.Json.dll` (MIT), `pdfium.dll` (BSD-3 / Apache-2.0; see
+section 14), and the SolidWorks interop DLLs.
 
 ### 2.2 Threading model [Design]
 
@@ -107,6 +108,8 @@ SpeedModelingContest\
   Smc.Core.dll  Smc.SolidWorks.dll  Newtonsoft.Json.dll
   SolidWorks.Interop.sldworks.dll     redistributable per SOLIDWORKS redist.txt
   SolidWorks.Interop.swconst.dll
+  pdfium.dll                          PDF renderer (section 14)
+  THIRD-PARTY-NOTICES.txt
   README.TXT                          default instructions (an event may override)
   station.json                        this PC's role and delivery settings
   events\
@@ -591,17 +594,33 @@ station, and travels with the attempt package.
 
 ## 14. Drawing viewer [Design]
 
-- Renderer: **`Windows.Data.Pdf`**, the WinRT API built into Windows 10
-  and 11. It is called from .NET 4.8 through the
-  `Microsoft.Windows.SDK.Contracts` reference package. Pages render from
-  the decrypted in-memory stream (`InMemoryRandomAccessStream`). On zoom,
-  the visible region is re-rendered at screen resolution
-  (`PdfPageRenderOptions.SourceRect`), so lines stay sharp.
-- This replaces the earlier WebView2 idea. It needs no runtime on
-  Windows 10, which settles the open WebView2 question in the
-  requirements. It is verified first, in the Milestone 0 spike.
-  Fallback if the spike fails: WebView2 with its loader DLLs in the
-  folder, needing the runtime that Windows 11 already has.
+- Renderer: **PDFium**, the PDF engine inside Chrome. It renders on the
+  CPU only and ships as one native DLL (`pdfium.dll`, 7.8 MB, x64) in the
+  app folder. It comes from NuGet `bblanchon.PDFium.Win32`; only the x64
+  binary is copied. It is called through a small P/Invoke layer
+  (`Drawings/Pdfium.cs`), serialized with one lock because PDFium is not
+  thread-safe.
+- PDFs load from an unmanaged copy of the decrypted bytes
+  (`FPDF_LoadMemDocument`). The plaintext never touches disk, and the
+  buffer is freed when the drawing closes.
+- On zoom the page is re-rendered at screen resolution on a background
+  thread, so lines stay sharp. Measured: about 90 ms to load, 5-100 ms per
+  sheet at 1600 px. Later, very high zoom can render just the visible
+  region (`FPDF_RenderPageBitmap` start offsets) instead of the whole
+  sheet.
+- **M0 history.** The design first chose Windows' built-in
+  `Windows.Data.Pdf`. It rendered correctly, but inside a WPF process it
+  left one thread stuck in the kernel at exit, so the process never fully
+  ended and kept its files locked. This happened on 3 of 3 runs; the same
+  code ran as a console command exited cleanly.
+  - WPF software rendering didn't help, and the processes held
+    `d2d1`/`d3d11`/`dxgi`, which points at the Direct2D/Direct3D
+    graphics-driver path.
+  - Contest PCs have unknown graphics drivers, so a GPU-free renderer is
+    the safer choice. WebView2, the original fallback, was skipped
+    because it also uses the GPU and needs a runtime.
+  - The `SMC_AUTOTEST=pdf` hook (open sample, close after 2 s) is the
+    regression check: the process must exit.
 - Controls: page tabs (one per drawing sheet), mouse-wheel zoom, drag to
   pan, fit-to-window, and full-screen toggle on the drawing pane.
 
@@ -679,7 +698,16 @@ report to the clipboard, like the macro's `ReportFailure`.
 | M3 | Two stages, time limit and auto-submit, integrity checks, sealed event package, Prepare Event tool | contest rules and secrecy |
 | M4 | Store and forward: shared folder, USB, HTTP host role | multi-PC venues |
 | M5 | Admin panel complete, CSV export, purge, recovery screens | operations |
-| M6 | Multi-version SolidWorks testing, rehearsal, README for event staff | field readiness |
+| M6 | Multi-version SolidWorks testing, rehearsal, README for event staff, full third-party licence texts in `licenses\` | field readiness |
+
+**M0 status: done (2026-11-04).**
+- Toolchain: `build.ps1` with the per-user .NET 10 SDK.
+- Portable publish: 12 MB, no installs needed.
+- 28 unit tests pass.
+- SolidWorks spike on 2026 SP3.2: launches SolidWorks, uses the STA
+  worker thread, creates a new part, gets exact temporary-body boolean
+  volumes, and closes cleanly.
+- PDF spike: switched to PDFium (section 14).
 
 ---
 

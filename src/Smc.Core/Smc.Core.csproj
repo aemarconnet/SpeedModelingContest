@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Domain logic with no SolidWorks dependency, so it is fully unit-testable. -->
+  <PropertyGroup>
+    <RootNamespace>Smc.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Smc.Core.Tests" />
+  </ItemGroup>
+</Project>

@@ -111,10 +111,9 @@ outrank genuinely closer parts.
   Calls that may be missing on older versions are late-bound.
 - **The app launches SOLIDWORKS itself** to avoid the admin vs non-admin
   mismatch that makes `GetActiveObject` fail.
-- **PDF drawings** are displayed in-app. The design
-  ([DESIGN.md](DESIGN.md) section 14) uses Windows' built-in
-  `Windows.Data.Pdf` renderer, which also works on Windows 10, with
-  WebView2 as the fallback.
+- **PDF drawings** are displayed in-app with PDFium, one CPU-only DLL in
+  the app folder ([DESIGN.md](DESIGN.md) section 14). Windows'
+  `Windows.Data.Pdf` was tried first and dropped in M0.
 - **Build toolchain**: per-user .NET SDK installed into `tools/` by
   Microsoft's `dotnet-install` script (no admin, gitignored).
 
@@ -128,8 +127,8 @@ outrank genuinely closer parts.
   duplicate, abort an attempt, freeze/reveal the leaderboard, export
   results to CSV/Excel.
 - Offline USB mode can only detect duplicate entrants at sync time.
-- Windows 10 contest PCs may lack the WebView2 runtime. Resolved in the
-  design by rendering with `Windows.Data.Pdf` instead.
+- Windows 10 contest PCs may lack the WebView2 runtime. Resolved: PDFium
+  needs no runtime on any Windows version.
 
 ## 8. Reference
 

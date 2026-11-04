@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>SpeedModelingContest</AssemblyName>
+    <RootNamespace>Smc.App</RootNamespace>
+    <StartupObject>Smc.App.Program</StartupObject>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- PDFium (Chrome's PDF engine), CPU-only rendering, one native DLL in the
+         app folder (DESIGN.md 14). Replaced Windows.Data.Pdf after M0 found it
+         leaves a thread stuck in the kernel at exit inside a WPF process. -->
+    <!-- The package's own targets copy x86, x64 and arm64 builds (22 MB); the app
+         is x64-only, so they are excluded and the x64 DLL is copied below. -->
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="159.0.8138"
+                      GeneratePathProperty="true" ExcludeAssets="build;buildTransitive" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Smc.Core\Smc.Core.csproj" />
+    <ProjectReference Include="..\Smc.SolidWorks\Smc.SolidWorks.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(Pkgbblanchon_PDFium_Win32)\runtimes\win-x64\native\pdfium.dll" Link="pdfium.dll"
+          CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Update="README.TXT" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\samples\sample-drawing.pdf" Link="samples\sample-drawing.pdf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
