@@ -1,0 +1,9 @@
+* text=auto
+# SOLIDWORKS VBA import needs CRLF
+*.bas text eol=crlf
+*.cs text eol=crlf
+*.xaml text eol=crlf
+*.SLDPRT binary
+*.sldprt binary
+*.SLDDRW binary
+*.pdf binary

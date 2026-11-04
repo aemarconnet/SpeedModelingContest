@@ -1,0 +1,20 @@
+# Build output
+bin/
+obj/
+publish/
+*.user
+.vs/
+
+# Per-user .NET SDK installed by dotnet-install (dev only)
+tools/dotnet/
+
+# Contest data - participant info and submitted models stay off GitHub
+results/
+submissions/
+*.SLDPRT
+*.sldprt
+!reference/**/*.SLDPRT
+
+# SOLIDWORKS lock/backup files
+~$*
+*.swp
