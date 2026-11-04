@@ -12,12 +12,14 @@ and posted to a live tiered leaderboard.
 
 ## Status
 
-Requirements agreed; software design not started.
-See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
+Requirements agreed; design v0.1 written, implementation not started.
+See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
+[docs/DESIGN.md](docs/DESIGN.md).
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `docs/REQUIREMENTS.md` | Requirements from the research and interview |
+| `docs/DESIGN.md` | Software design: architecture, flows, grading, delivery, milestones |
 | `reference/GradingMacro_V7.bas` | SOLIDWORKS VBA batch-grading macro the checker is ported from |

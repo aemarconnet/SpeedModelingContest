@@ -1,10 +1,10 @@
 # Speed Modeling Contest - Requirements
 
 Captured from the research and requirements interview on 2026-11-04.
-Status: **requirements agreed, software design not started.**
+Status: **requirements agreed; design v0.1 in [DESIGN.md](DESIGN.md).**
 
-Items marked *(proposed)* are defaults chosen during the interview write-up
-that still need sign-off.
+Items marked *(proposed)* were defaults chosen during the interview
+write-up; all were accepted on 2026-11-04.
 
 ---
 
@@ -111,12 +111,14 @@ outrank genuinely closer parts.
   Calls that may be missing on older versions are late-bound.
 - **The app launches SOLIDWORKS itself** to avoid the admin vs non-admin
   mismatch that makes `GetActiveObject` fail.
-- **PDF drawings** are displayed in-app through WebView2 (built into
-  Windows 11).
+- **PDF drawings** are displayed in-app. The design
+  ([DESIGN.md](DESIGN.md) section 14) uses Windows' built-in
+  `Windows.Data.Pdf` renderer, which also works on Windows 10, with
+  WebView2 as the fallback.
 - **Build toolchain**: per-user .NET SDK installed into `tools/` by
   Microsoft's `dotnet-install` script (no admin, gitignored).
 
-## 7. Proposed defaults - need sign-off
+## 7. Defaults - accepted 2026-11-04
 
 - Leaderboard shows **Name + Company only**; email/cell is stored for
   contacting winners but never displayed.
@@ -126,8 +128,8 @@ outrank genuinely closer parts.
   duplicate, abort an attempt, freeze/reveal the leaderboard, export
   results to CSV/Excel.
 - Offline USB mode can only detect duplicate entrants at sync time.
-- Windows 10 contest PCs may lack the WebView2 runtime; fallback TBD
-  (render PDF pages to images, or ship the fixed-version runtime).
+- Windows 10 contest PCs may lack the WebView2 runtime. Resolved in the
+  design by rendering with `Windows.Data.Pdf` instead.
 
 ## 8. Reference
 

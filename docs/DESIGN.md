@@ -1,0 +1,694 @@
+# Speed Modeling Contest - Software Design
+
+Version 0.1 - 2026-11-04. Implements [REQUIREMENTS.md](REQUIREMENTS.md).
+
+Decisions are marked **[Agreed]** (from the requirements interview),
+**[Design]** (chosen here, open to review) or **[Open]** (needs a
+decision before the milestone that depends on it; see section 17).
+
+---
+
+## 1. Scope
+
+### In scope
+
+- Station app: instructions, registration, timed modeling with in-app
+  PDF drawings, one-shot submit, grading, result screen.
+- Grading engine ported from `reference/GradingMacro_V7.bas`: mass and
+  volume deviation plus the 3D shape overlay.
+- Leaderboard: tiered, live, embedded in stations and runnable as a host.
+- Result delivery in four modes: local (single PC), HTTP server, shared
+  folder, USB.
+- Admin panel, event preparation tool, CSV export.
+
+### Out of scope for v1
+
+- Sketch-quality checks (under-defined/Fix). The macro's code is kept
+  for a later "coach" report but does not affect contest scores.
+- A browser-based leaderboard (the host's JSON API makes this easy
+  later).
+- Assemblies and drawings as submissions (parts only).
+- XLSX export (CSV opens directly in Excel).
+
+---
+
+## 2. Architecture
+
+One portable executable, `SpeedModelingContest.exe`, runs in one of two
+**roles**, set per PC in `station.json`:
+
+| Role | Runs SolidWorks | Purpose |
+|---|---|---|
+| **Station** | yes | Participant flow and grading. Shows the leaderboard when idle and after each attempt. |
+| **Host** | no | Collects every station's results (HTTP server, shared-folder scan, or USB import) and shows the leaderboard full-screen. |
+
+A single-PC venue runs one Station with delivery mode `local`. No host is
+needed.
+
+```mermaid
+flowchart LR
+  subgraph Station["Station PC (role: station)"]
+    UI[WPF UI<br/>state machine] --> SW[SolidWorks worker<br/>STA thread]
+    SW <--> SLD[(SOLIDWORKS<br/>process)]
+    UI --> Store[(Local store<br/>data/event)]
+    Store --> Outbox[Outbox]
+  end
+  Outbox -- HTTP PUT --> Host
+  Outbox -- copy --> Share[(Shared folder)]
+  Outbox -- export --> USB[(USB stick)]
+  Share --> Host
+  USB --> Host
+  subgraph Host["Host PC (role: host)"]
+    Ingest[Ingest<br/>idempotent] --> HStore[(Host store)]
+    HStore --> Board[Leaderboard view]
+    HStore --> API[HTTP API]
+  end
+  API -- leaderboard / registry --> UI
+```
+
+### 2.1 Assemblies [Design]
+
+| Project | Output | Contents | References SolidWorks? |
+|---|---|---|---|
+| `src/Smc.Core` | `Smc.Core.dll` | Domain model, event config, ranking, sealed-package crypto, local store, delivery transports, mini HTTP server/client, contact normalization | no - fully unit-testable |
+| `src/Smc.SolidWorks` | `Smc.SolidWorks.dll` | Connection and launch, part session, grading engine (mass props + overlay), integrity scanner | yes |
+| `src/Smc.App` | `SpeedModelingContest.exe` | WPF screens, station state machine, admin panel, event prep tool, `grade` CLI verb | yes (via Smc.SolidWorks) |
+| `tests/Smc.Core.Tests` | - | Unit tests | no |
+| `tests/Smc.Grading.Tests` | - | Integration tests against real SolidWorks and fixture parts | yes |
+
+All target **.NET Framework 4.8**, x64. Third-party runtime DLLs:
+`Newtonsoft.Json.dll` (MIT) and the SolidWorks interop DLLs.
+
+### 2.2 Threading model [Design]
+
+SolidWorks is an out-of-process COM server. Every call blocks until
+SolidWorks' UI thread is free, and grading takes 10-60 s. So:
+
+- **UI thread**: the WPF dispatcher only. It never touches a SolidWorks object.
+- **SolidWorks worker**: one dedicated STA thread running its own
+  `Dispatcher` (message pump). It owns `ISldWorks` and every object
+  derived from it, and receives SolidWorks COM events (part closed,
+  save-as). The UI calls it through `ISwSession` methods that return
+  `Task<T>`; each call is queued onto the worker's dispatcher.
+- **Background tasks** (thread pool): delivery/sync, HTTP server, file
+  watching. No SolidWorks access.
+- **Clock**: a `Stopwatch` measures modeling time. Wall-clock UTC
+  timestamps are recorded at every state change for crash recovery and
+  audit. The display refreshes at 10 Hz.
+
+---
+
+## 3. Portable folder layout
+
+```
+SpeedModelingContest\
+  SpeedModelingContest.exe            app (both roles)
+  SpeedModelingContest.exe.config
+  Smc.Core.dll  Smc.SolidWorks.dll  Newtonsoft.Json.dll
+  SolidWorks.Interop.sldworks.dll     redistributable per SOLIDWORKS redist.txt
+  SolidWorks.Interop.swconst.dll
+  README.TXT                          default instructions (an event may override)
+  station.json                        this PC's role and delivery settings
+  events\
+    <eventId>\                        produced by the Prepare Event tool
+      event.json                      public settings
+      event.sealed                    encrypted: key metrics, network key
+      README.TXT                      optional event-specific instructions
+      template.prtdot                 optional part template (units etc.)
+      stage1.pdf.sealed               encrypted drawing
+      stage1.key.sealed               encrypted key part
+      stage2.pdf.sealed  stage2.key.sealed
+  data\<eventId>\                     created at runtime (never in git)
+    attempts\<attemptId>\             attempt.json, parts, overlay, images
+    submissions\                      "<Name> - <Event> Part 1.SLDPRT" copies
+    outbox\                           <attemptId>.zip waiting for delivery
+    registry.json                     known contact keys (dedupe cache)
+  logs\
+```
+
+Nothing is written outside this folder except SolidWorks' own temp and
+auto-recover files, and the delivery target (share/USB).
+
+The submission file name `"<Name> - <Event> Part N.SLDPRT"` matches the
+`First Last - file` pattern the v7 macro already parses, so a whole
+event's submissions can also be batch-graded with the macro afterwards.
+
+---
+
+## 4. Event package and configuration
+
+### 4.1 `event.json` (public) [Design]
+
+```json
+{
+  "schema": 1,
+  "eventId": "2026-11-expo",
+  "name": "Expo Speed Modeling Challenge",
+  "stages": [
+    { "title": "Part 1", "drawing": "stage1.pdf.sealed", "key": "stage1.key.sealed",
+      "materialHint": "6061 Alloy" },
+    { "title": "Part 2 - change", "drawing": "stage2.pdf.sealed", "key": "stage2.key.sealed" }
+  ],
+  "timeLimitSec": 1800,
+  "timeWarningsSec": [300, 60],
+  "tiers": { "t1ErrPct": 0.01, "t1OverlapPct": 99.5, "t2ErrPct": 1.0, "t2OverlapPct": 97.0 },
+  "template": "template.prtdot",
+  "revealMassOnResult": false,
+  "consentText": null,
+  "integrity": {
+    "forbiddenFeatureTypes": ["Imported", "BaseBody", "Stock"],
+    "minPlausibleSeconds": 120
+  },
+  "adminPasswordCheck": "<PBKDF2 verifier>",
+  "kdfSalt": "<base64>",
+  "kdfIterations": 200000
+}
+```
+
+- One stage gives a single-part event; two stages give the Part 1 + Part 2
+  format. **[Agreed]** configurable per event.
+- Tier thresholds are per event, defaulting to 0.01 % / 1 %. **[Agreed]**
+- `revealMassOnResult: false` **[Design]**: the result screen shows error %
+  but never absolute masses. Showing the participant's mass alongside
+  their error % would let anyone work out the answer mass and pass it to
+  people waiting in line.
+
+### 4.2 `event.sealed` and sealed assets [Design]
+
+Drawings, key parts and key metrics are encrypted, so a participant
+can't preview the drawing or open the key from the folder.
+
+- Algorithm: AES-256-CBC + HMAC-SHA256 (encrypt-then-MAC). The key comes
+  from the admin password via PBKDF2-SHA256 (`Rfc2898DeriveBytes`).
+  Everything is built into .NET 4.8.
+- `event.sealed` holds the key metrics per stage (`massG`, `volMM3`,
+  `material`, radii of gyration) and the `networkKey` used to sign
+  HTTP requests.
+- At event start the admin unlocks each station once with the password.
+  The derived key stays in process memory only.
+- **Drawings** are decrypted to memory and rendered from an in-memory
+  stream, so no plaintext ever touches disk.
+- **Key parts** are decrypted to a temp file just long enough to load
+  their bodies into SolidWorks memory (`Body2.Copy`, as the macro's
+  `LoadGeom` does). The file is deleted immediately and the temporary
+  bodies are held for the whole session. If SolidWorks restarts, they are
+  reloaded the same way.
+
+### 4.3 `station.json` [Design]
+
+```json
+{
+  "role": "station",
+  "stationId": "S1",
+  "event": "events/2026-11-expo",
+  "delivery": { "mode": "server", "serverUrl": "http://192.168.1.50:8765",
+                "sharedFolder": null, "usbFolderName": "SMC" },
+  "layout": { "mode": "split", "drawingSide": "left", "drawingWidthPct": 40 },
+  "host": { "httpPort": 8765 }
+}
+```
+
+`delivery.mode` is one of `local | server | sharedFolder | usb`. All of
+these settings can be edited from the admin panel.
+
+### 4.4 Instructions
+
+`README.TXT` is loaded from the event folder if present, otherwise from
+the app folder, and shown as plain text in a scrollable panel. **[Agreed]**
+
+---
+
+## 5. Station: participant flow
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Instructions: Start a new entry
+  Instructions --> Registration: Continue
+  Registration --> Ready: valid and not a duplicate
+  Registration --> Idle: Cancel or timeout
+  Ready --> Modeling: Start (new part created, drawing shown, clock starts)
+  Modeling --> Grading: Submit (confirmed) or time limit reached
+  Grading --> Modeling: Part 1 passed (T1/T2) and a stage remains, clock resumes
+  Grading --> Result: final stage graded, or Part 1 in Tier 3, or time over
+  Result --> Leaderboard: Done (or 60 s)
+  Leaderboard --> Idle: after 20 s, own row highlighted
+  Modeling --> Recovery: SolidWorks or app crashed
+  Recovery --> Modeling: admin resumes
+  Recovery --> Result: admin ends attempt
+```
+
+| Screen | Content |
+|---|---|
+| **Idle** | Live leaderboard with a large "Start a new entry" button. **[Agreed]** |
+| **Instructions** | `README.TXT`. |
+| **Registration** | Name, Email *or* Cell, Company (all required), plus the consent checkbox if `consentText` is set. Duplicate contact is blocked with "already competed - ask staff". **[Agreed]** |
+| **Ready** | Rules summary: number of stages, time limit, "apply the material named on the drawing", "one submit only". Big **Start**. SolidWorks is checked and the event unlocked before this screen can show. |
+| **Modeling** | PDF viewer (pages, zoom, pan), large clock, countdown if limited, stage indicator, **Submit** button with a confirmation dialog. |
+| **Grading** | Progress steps: Saving, Measuring, Comparing shape. The clock is stopped. |
+| **Result** | Tier badge, time, error %, shape overlap %, the overlay image (key green / yours orange, the macro's colours), rank: "#4 overall - #2 in Tier 1". **[Agreed]** |
+
+### 5.1 Clock rules [Design]
+
+- The clock starts when the new part is open **and** the drawing is
+  rendered. That moment is when the participant first sees the drawing.
+- Submit stops the clock at the click. Saving and grading are not
+  counted.
+- Two-stage events: the clock pauses while Part 1 is graded and resumes
+  when the Part 2 drawing appears. Total time is the sum of the stage
+  modeling times.
+- Time limit: warnings at `timeWarningsSec`. At zero the current stage is
+  auto-submitted as-is, with no confirmation. **[Agreed]** The limit
+  covers the total across stages. **[Open, Q4]**
+
+### 5.2 Window layout [Design]
+
+- `split` (single monitor): the app fills the left 40 %, and SolidWorks'
+  main frame is moved into the remaining 60 % with Win32 `SetWindowPos`
+  on `ISldWorks.Frame().GetHWnd()`. The clock and Submit button are
+  never covered.
+- `dual`: the app goes full-screen on monitor 2 and SolidWorks is
+  maximized on monitor 1.
+
+### 5.3 Submit sequence
+
+```mermaid
+sequenceDiagram
+  participant P as Participant
+  participant UI as App UI
+  participant W as SW worker
+  participant S as SOLIDWORKS
+  P->>UI: Submit + confirm
+  UI->>UI: stop clock (t = elapsed)
+  UI->>W: SubmitStage(attempt, stage)
+  W->>S: exit open sketch / cancel PropertyManager
+  W->>S: ForceRebuild3, Save3 (attempt file)
+  W->>S: read mass props, material, feature tree
+  W->>S: overlay vs key bodies (temp bodies)
+  W-->>UI: StageResult
+  UI->>UI: evaluate tier, persist attempt.json
+  alt Part 1 passed and Part 2 exists
+    UI->>W: SaveAs copy for Part 1, keep modeling same doc
+    UI->>UI: show Part 2 drawing, resume clock
+  else final
+    UI->>UI: finalize attempt, enqueue in outbox, show Result
+  end
+```
+
+Open sketches and PropertyManager pages are closed before saving, so a
+half-finished command can't block the save. The participant is told
+this on the Ready screen. The exact API calls are a Milestone 2 spike
+(section 16).
+
+---
+
+## 6. SolidWorks integration
+
+### 6.1 Connecting [Design]
+
+1. `Marshal.GetActiveObject("SldWorks.Application")` attaches to a
+   running instance.
+2. If none is running, the app starts SolidWorks itself
+   (`Activator.CreateInstance` of that ProgID, then `Visible = true`), so
+   both run at the same privilege level. This avoids the known failure
+   when one runs as admin and the other doesn't.
+3. If attaching fails while `SLDWORKS.exe` is running, the station shows:
+   "Close SolidWorks and let the contest app start it."
+4. Version: `RevisionNumber()` returns e.g. `"34.3.2"`, so the year is
+   major + 1992. Stations below the minimum version refuse to start an
+   attempt. **[Open, Q5]**
+
+### 6.2 Version tolerance [Agreed: versions vary]
+
+- Build against the 2026 interop with *Embed Interop Types = false*, and
+  ship the interop DLLs.
+- Call early-bound only members documented as available in SW 2018 or
+  earlier (`OpenDoc6`, `NewDocument`, `CreateMassProperty`,
+  `Body2.Copy`/`Operations2`/`ApplyTransform`, `GetMassProperties`,
+  `Feature.DateCreated`, `GetTypeName2`). Anything newer is late-bound
+  through `dynamic`, with a fallback, mirroring the macro's late-bound
+  pattern.
+- `Smc.Grading.Tests` runs on every SolidWorks version available before
+  an event.
+
+### 6.3 Part session lifecycle
+
+| Step | Action |
+|---|---|
+| Ready | Close all documents. Confirm the key bodies are loaded. |
+| Start | `NewDocument(template)`. Write custom property `SMC_AttemptId`, then `SaveAs3` straight to `attempts\<id>\work.SLDPRT`, so the part has a real path and SolidWorks auto-recover covers it. Record the template's feature names. |
+| Modeling | Subscribe to the part's `DestroyNotify2`. If the participant closes it, reopen it from disk at once and show a banner. |
+| Submit | As section 5.3. The app grades **the document object it created**, whichever window is active. |
+| After | Close the document without prompting. Copy it to `submissions\` with the participant's name. |
+
+### 6.4 Key bodies
+
+Loaded once per session per stage: decrypt, open read-only and
+invisible, copy bodies, close, delete the temp file, then `UnionAll`
+and `GeomOf` (macro lines 1739-1868). The station self-tests when the
+event is unlocked by grading each key against itself, which must come
+out Tier 1 with 100 % overlap.
+
+---
+
+## 7. Grading engine
+
+Ported from v7 into `Smc.SolidWorks/Grading`. Each macro routine maps to
+one C# class.
+
+| Macro | C# | Notes |
+|---|---|---|
+| `ReadPart` (mass block) | `MassReader` | `CreateMassProperty`, `UseSystemUnits = true`, so the document's units don't matter |
+| `LoadGeom`, `UnionAll`, `GeomOf` | `GeometryLoader` | body copies, fuse, combined volume / COM / second moments at density 1 |
+| `BuildCandidates`, `RankCandidates`, `TensorDist`, `ExtentDist` | `OrientationSearch` | 24 square turns plus 45° variants, ranked by inertia and bounding-box agreement |
+| `Anchor`, `Reach`, fine search in `OverlayOne` | `PlacementSearch` | origin / COM / box-end anchors per axis, then a shrinking-step slide |
+| `BoolOp`, `IntersectAll`, `SubtractAll`, `NudgeXform`, `DropSlivers` | `BodyBooleans` | keeps the 1 µm nudge retry for coincident-face error 547 |
+| `MakeOverlayPart` | `OverlayPartWriter` | saves `stageN_overlay.SLDPRT` and a PNG for the result screen |
+| `ScaleFactor` | `UnitsSlipDetector` | adds a "~25.4x - units?" note to the result |
+
+The macro's VBA-specific workarounds (`SafeSqr`, non-short-circuit
+guards) aren't needed in C#. Its retry-once-on-failure behaviour is
+kept.
+
+### 7.1 Metrics per stage
+
+```
+dm = |m - m_key| / m_key * 100        mass deviation %
+dv = |v - v_key| / v_key * 100        volume deviation %
+E  = max(dm, dv)                      error            [Agreed]
+O  = 100 * V_common / (V_common + V_missing + V_extra)   shape overlap %
+A  = max(dm, dv, 100 - O)             Tier 3 accuracy score  [Agreed default]
+```
+
+Fast path: if the "as modeled" placement already gives O ≥ 99.99 %, the
+search is skipped, so a correct part modeled in the key's orientation
+grades in a few seconds.
+
+### 7.2 Stage tier
+
+```
+if   E <= t1ErrPct and O >= t1OverlapPct  -> Tier 1
+elif E <= t2ErrPct and O >= t2OverlapPct  -> Tier 2
+else                                      -> Tier 3
+```
+
+If the overlay fails twice (rare), O is unknown. The stage is
+provisionally tiered on E alone and marked **Needs review** for the
+admin. **[Design]**
+
+### 7.3 Attempt result
+
+| Event | Final tier | Time | Tier 3 score |
+|---|---|---|---|
+| Single stage | stage 1 tier | t1 | A1 |
+| Two stages, Part 1 in Tier 3 | Tier 3, attempt ends **[Agreed]** | t1 | A1 |
+| Two stages, Part 1 passed | Part 2 tier **[Agreed]** | t1 + t2 | A2 |
+| Two stages, time ran out after Part 1 passed | Tier 3 | t1 + t2 | 100 (Part 2 not submitted) |
+
+### 7.4 Ranking (pure function in `Smc.Core`)
+
+Sort ascending by:
+
+1. tier (1, 2, 3)
+2. Tiers 1-2: total time
+3. Tier 3: **stages passed, descending** **[Open, Q1]**, then A, then time
+4. final tie-break: earlier final-submit timestamp
+
+Attempts that are voided, DQ'd for integrity, aborted or still pending
+are not ranked. The ranking is recomputed from all attempt records on
+every change; hundreds of rows take microseconds.
+
+---
+
+## 8. Integrity checks [Agreed: three checks]
+
+| Check | How | Severity [Design] |
+|---|---|---|
+| **Must be the app's part** | The app grades only the `ModelDoc2` it created, and `SMC_AttemptId` must equal the attempt ID. | Hard |
+| **No imported geometry** | Walk the feature tree (recursively, as the macro does). Any type in `forbiddenFeatureTypes` (`Imported`, `BaseBody`, `Stock` = Insert Part / derived part), or any entry from `Extension.ListExternalFileReferences`. | Hard |
+| **Feature-tree record** | Stored per stage: name, `GetTypeName2`, `DateCreated` for every non-template feature, plus totals. Soft flags: a feature created before the attempt started; total time below `minPlausibleSeconds`. | Soft |
+
+- **Hard**: the attempt status becomes `DQ-Integrity`, which hides it
+  from the leaderboard until an admin reinstates or confirms it. The
+  participant sees "Submitted - under review". **[Open, Q2]**
+- **Soft**: the attempt is ranked normally, with a flag shown in the
+  admin list.
+- `DateCreated` is a string. It is parsed with the station's culture and
+  compared to the attempt's start time on the same PC, so time zones
+  don't matter.
+- The feature type list is configurable because type names vary between
+  versions. The Milestone 1 probe confirms the exact strings on 2026
+  with an imported STEP body, an Insert Part, and a pasted sketch.
+- Copy-pasted features can't be detected reliably. The feature record
+  and timestamps are the admin's evidence.
+
+---
+
+## 9. Data model
+
+```jsonc
+// data/<event>/attempts/<attemptId>/attempt.json
+{
+  "schema": 1,
+  "attemptId": "6f1c...",             // GUID, the idempotency key everywhere
+  "eventId": "2026-11-expo",
+  "stationId": "S1",
+  "entrant": { "name": "Jane Doe", "contact": "jane@example.com",
+               "contactKey": "email:jane@example.com", "company": "Acme",
+               "consent": true },
+  "status": "Graded",                 // Registered|InProgress|Graded|NeedsReview|DQ-Integrity|Voided|Aborted
+  "startedUtc": "2026-11-20T15:02:11.204Z",
+  "stages": [
+    { "index": 1, "elapsedMs": 612400, "autoSubmitted": false,
+      "submittedUtc": "...", "massG": 141.2231, "volMM3": 52304.9,
+      "material": "6061 Alloy", "massDevPct": 0.004, "volDevPct": 0.004,
+      "errorPct": 0.004, "overlapPct": 99.98, "missingMM3": 2.1, "extraMM3": 0.4,
+      "alignment": "as modeled", "tier": 1,
+      "integrity": { "hard": [], "soft": [] },
+      "features": [ { "name": "Boss-Extrude1", "type": "Extrusion", "created": "..." } ],
+      "files": { "part": "stage1.SLDPRT", "overlay": "stage1_overlay.SLDPRT",
+                 "image": "stage1_overlay.png" },
+      "grader": { "app": "1.0.0", "swRevision": "34.3.2" } }
+  ],
+  "final": { "tier": 1, "totalMs": 1201800, "tier3Score": null, "stagesPassed": 2 },
+  "admin": { "notes": "", "history": [] }
+}
+```
+
+- **Contact key** [Design]: an email is trimmed and lower-cased. A phone
+  number is reduced to digits, and an 11-digit number starting with 1
+  drops the 1. The key is prefixed `email:` or `phone:`.
+- Stations and the host both keep the full record. The public
+  leaderboard row carries only rank, name, company, tier, time and
+  error %. **[Agreed]**
+- `attempt.json` is rewritten atomically (temp file + `File.Replace`) at
+  every state change. This is the crash-recovery source.
+
+---
+
+## 10. Result delivery (store and forward) [Design]
+
+Every station records locally first and delivers afterwards. Delivery is
+**idempotent by `attemptId`**: sending the same package twice changes
+nothing. The four modes are just different transports.
+
+1. On finalize, `data/<event>/attempts/<id>/` is zipped
+   (`System.IO.Compression`) into `outbox/<id>.zip`: `attempt.json`,
+   the stage parts, overlay parts and images.
+2. A background `DeliveryService` tries the configured transport, with
+   exponential backoff up to 60 s. A failure never blocks the next
+   participant.
+3. The host ingests a zip into `data/<event>/attempts/<id>/`, unless
+   that ID already exists with the same content hash, and recomputes the
+   ranking.
+
+| Mode | Deliver | Duplicate check at registration | Station's idle leaderboard |
+|---|---|---|---|
+| `local` | ingest into the station's own store | local `registry.json` | own store |
+| `server` | `PUT /api/v1/attempts/{id}` | `POST /api/v1/registrations` (server is authoritative) | `GET /api/v1/leaderboard` every 5 s |
+| `sharedFolder` | write `inbox/<id>.zip.tmp`, then rename | create `registrations/<hash>.json` with `FileMode.CreateNew` (atomic) | computed directly from `inbox/` (no host needed) |
+| `usb` | admin "Sync to USB" copies the outbox | local `registry.json` plus registries carried back on the USB | own store plus the last leaderboard snapshot from the USB |
+
+**USB round trip.**
+1. Station "Sync to USB" writes `<USB>\SMC\<event>\attempts\*.zip` and
+   reads back `registry.json` and `leaderboard.json` if the host left
+   them.
+2. Host "Sync from USB" ingests every zip, then writes fresh
+   `registry.json` and `leaderboard.json` to the stick.
+
+Carrying one stick round the stations keeps everyone close to current.
+Duplicate entrants who register at two offline stations are only caught
+at ingest; the later attempt is marked `NeedsReview`. **[Agreed]**
+
+The shared registry holds **contact hashes** (SHA-256 of the contact key
+salted with the event), never raw contact details. Only the host and
+each participant's own station hold the raw contact.
+
+**Reservations.** Registering reserves the contact. If an entrant
+cancels before Start, or the Ready screen times out, the reservation is
+released. Once Start is pressed, the reservation is permanent unless an
+admin releases it.
+
+---
+
+## 11. Host HTTP API [Design]
+
+A minimal HTTP/1.1 server on `TcpListener`. It needs no admin rights,
+whereas `HttpListener` needs a URL ACL for LAN prefixes. It supports
+`Content-Length` bodies only, one request per connection. The default
+port is 8765; the host needs a one-time Windows Firewall allow.
+**[Agreed]**
+
+| Method & path | Body | Response |
+|---|---|---|
+| `GET /api/v1/health` | - | `{eventId, appVersion, attempts}` |
+| `POST /api/v1/registrations` | `{contactHash, attemptId, stationId, name, company}` | `201` reserved / `409` duplicate |
+| `DELETE /api/v1/registrations/{attemptId}` | - | `204` (cancel before Start) |
+| `PUT /api/v1/attempts/{attemptId}` | `application/zip` package | `201` new / `200` already have / `409` conflicting content |
+| `GET /api/v1/leaderboard` | - | public rows + `ETag` |
+
+**Authentication.** Each request carries
+`X-SMC-Signature: HMAC-SHA256(networkKey, METHOD \n PATH \n SHA256(body))`.
+`networkKey` lives in `event.sealed`, so only unlocked stations can post.
+There is no timestamp, so station clock drift doesn't matter, and a
+replayed request is harmless because every write is idempotent.
+
+---
+
+## 12. Leaderboard view
+
+- Three stacked bands with tier headers:
+  - **Tier 1 - Accurate**: rank, name, company, time
+  - **Tier 2 - Minor deviation**: rank, name, company, time, error %
+  - **Tier 3**: rank, name, company, error %, time
+- Event name, number of entrants, and a "latest finisher" banner that
+  flashes for 10 s.
+- Long lists auto-scroll by band. Each band's top 3 stay pinned.
+- Leaderboard **freeze** (admin) shows "Results revealed at the awards".
+  The result screen still shows the participant's own tier and time, but
+  not their rank.
+- The same WPF control is used in all three places: the station's idle
+  screen, the post-attempt view, and the host.
+
+---
+
+## 13. Admin panel and event preparation
+
+Opened with **Ctrl+Shift+A** and the event admin password.
+
+| Area | Functions |
+|---|---|
+| Event | Unlock the event (loads keys and self-tests), choose event, station settings (`station.json`), test SolidWorks connection |
+| Attempts | List and filter, view details including the feature record and overlay, void / reinstate / confirm DQ, add notes, release a duplicate reservation, abort the current attempt, credit downtime |
+| Leaderboard | Freeze / reveal |
+| Data | Export CSV (all fields including contact, UTF-8 with BOM for Excel), Sync to/from USB, open data folder, **purge contact details** after the event (results are kept, contacts removed) |
+| Prepare Event | Pick name, stages (PDF + key SLDPRT each), template, time limit, tiers, README and admin password. The tool computes key metrics through SolidWorks, self-grades each key, seals the assets, and writes `events/<id>/`. That folder is copied to every PC. |
+
+Every admin action is appended to `attempt.admin.history` with time and
+station, and travels with the attempt package.
+
+---
+
+## 14. Drawing viewer [Design]
+
+- Renderer: **`Windows.Data.Pdf`**, the WinRT API built into Windows 10
+  and 11. It is called from .NET 4.8 through the
+  `Microsoft.Windows.SDK.Contracts` reference package. Pages render from
+  the decrypted in-memory stream (`InMemoryRandomAccessStream`). On zoom,
+  the visible region is re-rendered at screen resolution
+  (`PdfPageRenderOptions.SourceRect`), so lines stay sharp.
+- This replaces the earlier WebView2 idea. It needs no runtime on
+  Windows 10, which settles the open WebView2 question in the
+  requirements. It is verified first, in the Milestone 0 spike.
+  Fallback if the spike fails: WebView2 with its loader DLLs in the
+  folder, needing the runtime that Windows 11 already has.
+- Controls: page tabs (one per drawing sheet), mouse-wheel zoom, drag to
+  pan, fit-to-window, and full-screen toggle on the drawing pane.
+
+---
+
+## 15. Failure handling
+
+| Failure | Behaviour |
+|---|---|
+| SolidWorks crashes mid-attempt | The worker sees the process exit (`ISldWorks.GetProcessID`, then `Process.Exited`). The clock **pauses automatically**, and the Recovery screen asks for staff. Admin restarts SolidWorks, the participant recovers the part (auto-recover or the last save), and admin resumes. Downtime is recorded and excluded. **[Open, Q3]** |
+| App crashes mid-attempt | On restart, an `InProgress` attempt opens the Recovery screen. Elapsed time is rebuilt from the UTC timestamps; admin resumes or ends the attempt. |
+| Participant closes the part | Reopened from disk at once (last save), with a banner. Instructions tell participants to press Ctrl+S now and then. |
+| Grading throws | Retried once (as in the macro). Then stage status `NeedsReview` with the error. Mass and volume are still recorded if those succeeded. |
+| Host unreachable | The outbox keeps retrying. A red "results not yet delivered: N" indicator appears in the station's admin corner, not on the participant's screen. |
+| Disk full / write error | Fails safe: the attempt is kept in memory, admin is alerted, and the station won't start a new attempt until resolved. |
+
+Logs: `logs/smc-YYYYMMDD.log`, one line per state change, SolidWorks
+call failure and delivery result. A failure dialog copies a diagnostic
+report to the clipboard, like the macro's `ReportFailure`.
+
+---
+
+## 16. Build, test and milestones
+
+### 16.1 Toolchain [Agreed]
+
+- `build.ps1` installs the .NET SDK into `tools/dotnet` with Microsoft's
+  `dotnet-install.ps1` (per user, no admin, gitignored), then restores,
+  builds, tests, and publishes the portable folder to
+  `dist/SpeedModelingContest/`.
+- Interop DLLs are referenced from the local SolidWorks install
+  (`api\redist`, overridable with `-SolidWorksApiDir`) and copied into
+  the output. They are not committed to git.
+
+### 16.2 Tests
+
+- **Unit** (`Smc.Core.Tests`, runs anywhere):
+  - tier boundaries, including exactly 0.01 % / 1 % / 99.5 % / 97 %
+  - ranking across all three tiers, two-stage cases and ties
+  - contact-key normalization
+  - seal / unseal round trip and tamper detection
+  - idempotent ingest
+  - reservation races in the shared-folder registry
+  - clock accounting with pauses
+- **Grading integration** (`Smc.Grading.Tests`, needs SolidWorks):
+  fixtures `tests/fixtures/<case>/key.SLDPRT, part.SLDPRT,
+  expected.json`. Cases:
+  - exact copy
+  - rotated 90° and 45°
+  - translated off-origin
+  - 0.005 % off (T1)
+  - 0.5 % off (T2)
+  - 5 % off (T3)
+  - same mass, wrong shape (T3 via overlap)
+  - wrong material (T3 via mass)
+  - multi-body
+  - imported STEP body (hard)
+  - Insert Part (hard)
+  - units slip (25.4x)
+
+  Overlap numbers are cross-checked against v7 macro mode 3 on the same
+  pairs.
+- **CLI** for regression and support:
+  `SpeedModelingContest.exe grade --key k.SLDPRT --part p.SLDPRT --json`
+- **Event rehearsal checklist** in `docs/`: unlock, self-test, three
+  dummy entrants per mode, crash drills, USB round trip.
+
+### 16.3 Milestones
+
+| # | Deliverable | Retires the risk of |
+|---|---|---|
+| M0 | Solution skeleton, `build.ps1`, portable publish; spikes: SolidWorks connect/launch from the worker thread, `Windows.Data.Pdf` rendering in WPF on .NET 4.8 | toolchain, COM threading, PDF approach |
+| M1 | Grading engine port + `grade` CLI + fixtures + feature-type probe | grading accuracy (the heart of the app) |
+| M2 | Single-PC station, single stage: all screens, clock, submit, result, embedded leaderboard | core participant experience |
+| M3 | Two stages, time limit and auto-submit, integrity checks, sealed event package, Prepare Event tool | contest rules and secrecy |
+| M4 | Store and forward: shared folder, USB, HTTP host role | multi-PC venues |
+| M5 | Admin panel complete, CSV export, purge, recovery screens | operations |
+| M6 | Multi-version SolidWorks testing, rehearsal, README for event staff | field readiness |
+
+---
+
+## 17. Open questions
+
+| # | Question | Proposed answer |
+|---|---|---|
+| Q1 | Within Tier 3 in two-stage events, do people who passed Part 1 rank above those who failed it, whatever their error? | Yes: stages passed first, then accuracy, then time |
+| Q2 | A hard integrity failure (imported geometry, wrong part): hide pending admin review, or rank it with a visible flag? | Hide pending review |
+| Q3 | SolidWorks crash: pause the clock automatically and credit downtime? | Yes, with admin resume |
+| Q4 | Does the time limit cover the total across stages, or each stage separately? | Total |
+| Q5 | Oldest SolidWorks version to support? | Need the oldest version the contest PCs might run; the design assumes 2022 or later |
