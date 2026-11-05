@@ -67,7 +67,7 @@ namespace Smc.Core.Delivery
 
             if (r.Method == "GET" && path == Prefix + "leaderboard")
             {
-                var body = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(store.Leaderboard()));
+                var body = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(store.Snapshot()));
                 string etag;
                 using (var sha = SHA256.Create()) etag = "\"" + Convert.ToBase64String(sha.ComputeHash(body)).Substring(0, 22) + "\"";
                 if (r.Header("If-None-Match") == etag)

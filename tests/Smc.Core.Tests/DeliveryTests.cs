@@ -235,7 +235,7 @@ namespace Smc.Core.Tests
         }
 
         [Fact]
-        public void SharedFolderReservationsHoldUnderARace()
+        public async Task SharedFolderReservationsHoldUnderARace()
         {
             var ev = SealedEvent(dir);
             var registrations = new SharedFolderRegistrations(Path.Combine(dir, "share", "registrations"));
@@ -245,7 +245,7 @@ namespace Smc.Core.Tests
             {
                 var tasks = ids.Select((id, i) => Task.Run(() => { go.Wait(); results[i] = registrations.Reserve(Reg(ev, "jane@example.com", id, "S" + i)); })).ToArray();
                 go.Set();
-                Task.WaitAll(tasks);
+                await Task.WhenAll(tasks);
             }
             Assert.Equal(1, results.Count(r => r == Reservation.Reserved));
             Assert.Equal(ids.Count - 1, results.Count(r => r == Reservation.Duplicate));
@@ -253,9 +253,9 @@ namespace Smc.Core.Tests
             var winner = ids[Array.IndexOf(results, Reservation.Reserved)];
             var loser = ids.First(id => id != winner);
             var hash = Reg(ev, "jane@example.com", winner).ContactHash;
-            registrations.ReleaseAsync(hash, loser).Wait(); // not the loser's to release
+            await registrations.ReleaseAsync(hash, loser); // not the loser's to release
             Assert.Equal(Reservation.Duplicate, registrations.Reserve(Reg(ev, "jane@example.com", loser)));
-            registrations.ReleaseAsync(hash, winner).Wait();
+            await registrations.ReleaseAsync(hash, winner);
             Assert.Equal(Reservation.Reserved, registrations.Reserve(Reg(ev, "jane@example.com", loser)));
         }
 
@@ -358,7 +358,7 @@ namespace Smc.Core.Tests
         }
 
         [Fact]
-        public void PackagesOnAUsbStickReachTheHostAndTheBoardComesBack()
+        public async Task PackagesOnAUsbStickReachTheHostAndTheBoardComesBack()
         {
             var ev = SealedEvent(dir);
             var cfg = new DeliveryConfig { Mode = DeliveryConfig.Usb };
@@ -387,7 +387,7 @@ namespace Smc.Core.Tests
                 Assert.Equal(new[] { jane.AttemptId }, snapshot.Rows.Select(r => r.AttemptId));
                 Assert.Contains(ev.ContactHash(jane.Entrant.ContactKey), snapshot.ContactHashes);
                 var usbReg = new UsbRegistrations(() => snapshot.ContactHashes);
-                Assert.Equal(Reservation.Duplicate, usbReg.ReserveAsync(Reg(ev, "jane@example.com", Guid.NewGuid().ToString("N"))).Result);
+                Assert.Equal(Reservation.Duplicate, await usbReg.ReserveAsync(Reg(ev, "jane@example.com", Guid.NewGuid().ToString("N"))));
             }
         }
 

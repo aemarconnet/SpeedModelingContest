@@ -159,12 +159,38 @@ namespace Smc.App
                 }
             }
 
-            var output = Path.GetFullPath(Option(args, "--out") ?? Path.Combine(folder, Video.ProcessVideo.FileName));
             var input = Video.ProcessVideo.Describe(attempt, ev?.Config, ev != null && ev.IsUnlocked ? ev.ReadDrawing : (Func<int, byte[]>?)null);
+            var shots = input.Parts.SelectMany(p => p.Shots).ToList();
+            var sealedShots = shots.Any(s => !File.Exists(Path.Combine(folder, s.File)) && File.Exists(Path.Combine(folder, s.File) + Smc.Core.Attempts.AtRest.Extension));
+            if (sealedShots && (ev == null || !ev.IsUnlocked)) throw new InvalidOperationException("This attempt's shots are sealed: give --event and --password-file.");
+            if (sealedShots && Option(args, "--out") == null) throw new InvalidOperationException("This attempt's files are sealed at rest: give --out, somewhere outside the data folder.");
+            var output = Path.GetFullPath(Option(args, "--out") ?? Path.Combine(folder, Video.ProcessVideo.FileName));
             var watch = Stopwatch.StartNew();
-            Video.ProcessVideo.MakeAsync(input, folder, output).GetAwaiter().GetResult();
+            if (!sealedShots)
+            {
+                Video.ProcessVideo.MakeAsync(input, folder, output).GetAwaiter().GetResult();
+            }
+            else
+            {
+                // Decrypted only for this run, in a random temp folder (DESIGN.md 8).
+                var temp = Path.Combine(Path.GetTempPath(), "smc-shots-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    foreach (var s in shots)
+                    {
+                        var plain = Path.Combine(temp, s.File);
+                        Directory.CreateDirectory(Path.GetDirectoryName(plain)!);
+                        File.WriteAllBytes(plain, Smc.Core.Attempts.AtRest.Read(ev!, folder, attempt.AttemptId, Path.Combine(folder, s.File)));
+                    }
+                    Video.ProcessVideo.MakeAsync(input, temp, output).GetAwaiter().GetResult();
+                }
+                finally
+                {
+                    if (Directory.Exists(temp)) Directory.Delete(temp, true);
+                }
+            }
             Console.WriteLine("Process video: {0} ({1} shots, {2:N0} bytes, {3} ms)", output,
-                input.Parts.Sum(p => p.Shots.Count), new FileInfo(output).Length, watch.ElapsedMilliseconds);
+                shots.Count, new FileInfo(output).Length, watch.ElapsedMilliseconds);
             return 0;
         }
 

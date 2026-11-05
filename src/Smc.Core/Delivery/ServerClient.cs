@@ -99,7 +99,7 @@ namespace Smc.Core.Delivery
         }
 
         /// <summary>The host's leaderboard; null if unchanged since <paramref name="etag"/>. Throws if unreachable.</summary>
-        public async Task<(List<LeaderboardRow>? Rows, string? ETag)> LeaderboardAsync(string? etag)
+        public async Task<(Admin.LeaderboardSnapshot? Board, string? ETag)> LeaderboardAsync(string? etag)
         {
             using (var response = await SendAsync(HttpMethod.Get, "leaderboard", null, null, QuickTimeout, etag).ConfigureAwait(false))
             {
@@ -107,7 +107,7 @@ namespace Smc.Core.Delivery
                 if (response.StatusCode == HttpStatusCode.NotModified) return (null, tag ?? etag);
                 response.EnsureSuccessStatusCode();
                 var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                return (JsonConvert.DeserializeObject<List<LeaderboardRow>>(json) ?? new List<LeaderboardRow>(), tag);
+                return (JsonConvert.DeserializeObject<Admin.LeaderboardSnapshot>(json) ?? new Admin.LeaderboardSnapshot(), tag);
             }
         }
 

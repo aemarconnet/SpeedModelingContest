@@ -224,7 +224,7 @@ namespace Smc.App.Station
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
             if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) &&
-                (e.Key == Key.Q || e.Key == Key.X || e.Key == Key.D || e.Key == Key.U))
+                (e.Key == Key.Q || e.Key == Key.X || e.Key == Key.D || e.Key == Key.U || e.Key == Key.A))
             {
                 e.Handled = true;
                 StaffKey?.Invoke(e.Key);

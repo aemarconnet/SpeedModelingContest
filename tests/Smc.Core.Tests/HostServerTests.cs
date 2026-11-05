@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading.Tasks;
 using Smc.Core.Attempts;
 using Smc.Core.Delivery;
 using Smc.Core.Events;
@@ -44,21 +45,21 @@ namespace Smc.Core.Tests
         }
 
         [Fact]
-        public void HealthNamesTheEvent()
+        public async Task HealthNamesTheEvent()
         {
-            using (var c = Client()) Assert.Equal(ev.Config.EventId, c.HealthEventIdAsync().Result);
+            using (var c = Client()) Assert.Equal(ev.Config.EventId, await c.HealthEventIdAsync());
         }
 
         [Fact]
-        public void RegistrationsAreReservedOncePerContact()
+        public async Task RegistrationsAreReservedOncePerContact()
         {
             using (var c = Client())
             {
                 string a = Guid.NewGuid().ToString("N"), b = Guid.NewGuid().ToString("N");
-                Assert.Equal(Reservation.Reserved, c.ReserveAsync(Reg("jane@example.com", a)).Result);
-                Assert.Equal(Reservation.Duplicate, c.ReserveAsync(Reg("jane@example.com", b)).Result);
-                c.ReleaseAsync(a).Wait();
-                Assert.Equal(Reservation.Reserved, c.ReserveAsync(Reg("jane@example.com", b)).Result);
+                Assert.Equal(Reservation.Reserved, await c.ReserveAsync(Reg("jane@example.com", a)));
+                Assert.Equal(Reservation.Duplicate, await c.ReserveAsync(Reg("jane@example.com", b)));
+                await c.ReleaseAsync(a);
+                Assert.Equal(Reservation.Reserved, await c.ReserveAsync(Reg("jane@example.com", b)));
                 Assert.Contains("S1", host.StationsSeen.Keys);
             }
         }
@@ -82,37 +83,55 @@ namespace Smc.Core.Tests
         }
 
         [Fact]
-        public void TheLeaderboardComesWithAnETag()
+        public async Task TheLeaderboardComesWithAnETag()
         {
             var station = new AttemptStore(Path.Combine(dir, "s1"));
             var jane = DeliveryTests.Finished(station, ev.Config.EventId, "Jane Doe", "jane@example.com", "S1", DateTime.UtcNow);
             using (var c = Client())
             {
                 c.PutAttempt(jane.AttemptId, AttemptPackage.Pack(ev, station.FolderFor(jane.AttemptId), jane));
-                var (rows, etag) = c.LeaderboardAsync(null).Result;
-                Assert.Equal("Jane Doe", rows!.Single().Name);
+                var (board, etag) = await c.LeaderboardAsync(null);
+                Assert.Equal("Jane Doe", board!.Rows.Single().Name);
+                Assert.False(board.Frozen);
                 Assert.NotNull(etag);
-                var (again, sameTag) = c.LeaderboardAsync(etag).Result;
+                var (again, sameTag) = await c.LeaderboardAsync(etag);
                 Assert.Null(again); // 304: unchanged
                 Assert.Equal(etag, sameTag);
             }
         }
 
         [Fact]
-        public void AStationForAnotherEventIsRefused()
+        public async Task AFrozenHostGivesStationsNoRows()
+        {
+            var station = new AttemptStore(Path.Combine(dir, "s1"));
+            var jane = DeliveryTests.Finished(station, ev.Config.EventId, "Jane Doe", "jane@example.com", "S1", DateTime.UtcNow);
+            var state = Smc.Core.Admin.AdminState.Load(host.Store.Root);
+            state.Frozen = true;
+            state.Save(host.Store.Root);
+            using (var c = Client())
+            {
+                c.PutAttempt(jane.AttemptId, AttemptPackage.Pack(ev, station.FolderFor(jane.AttemptId), jane));
+                var (board, _) = await c.LeaderboardAsync(null);
+                Assert.True(board!.Frozen);
+                Assert.Empty(board.Rows);
+            }
+        }
+
+        [Fact]
+        public async Task AStationForAnotherEventIsRefused()
         {
             var station = new AttemptStore(Path.Combine(dir, "s1"));
             var jane = DeliveryTests.Finished(station, ev.Config.EventId, "Jane Doe", "jane@example.com", "S1", DateTime.UtcNow);
             using (var c = Client(Encoding.ASCII.GetBytes("not this event's network key....")))
             {
-                Assert.Equal(Reservation.Unreachable, c.ReserveAsync(Reg("jane@example.com", jane.AttemptId)).Result); // 401: goes by its own records
+                Assert.Equal(Reservation.Unreachable, await c.ReserveAsync(Reg("jane@example.com", jane.AttemptId))); // 401: goes by its own records
                 Assert.Equal(DeliveryOutcome.Retry, c.PutAttempt(jane.AttemptId, AttemptPackage.Pack(ev, station.FolderFor(jane.AttemptId), jane)));
             }
             Assert.Empty(host.Store.LoadAll());
         }
 
         [Fact]
-        public void AHostThatIsntThereMeansGoByOwnRecords()
+        public async Task AHostThatIsntThereMeansGoByOwnRecords()
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -121,7 +140,7 @@ namespace Smc.Core.Tests
             using (var c = new ServerClient("http://127.0.0.1:" + port, ev.NetworkKey, "S1"))
             {
                 var started = DateTime.UtcNow;
-                Assert.Equal(Reservation.Unreachable, c.ReserveAsync(Reg("jane@example.com", Guid.NewGuid().ToString("N"))).Result);
+                Assert.Equal(Reservation.Unreachable, await c.ReserveAsync(Reg("jane@example.com", Guid.NewGuid().ToString("N"))));
                 Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(6));
                 Assert.Equal(DeliveryOutcome.Retry, c.PutAttempt(Guid.NewGuid().ToString("N"), new byte[] { 1 }));
             }

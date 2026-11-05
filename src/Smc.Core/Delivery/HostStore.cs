@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
+using Smc.Core.Admin;
 using Smc.Core.Attempts;
 using Smc.Core.Events;
 using Smc.Core.Ranking;
@@ -140,6 +141,12 @@ namespace Smc.Core.Delivery
                 try
                 {
                     record = AttemptPackage.Unpack(ev, attemptId, package, staging, pathsRootedAt: final);
+                    // Staff decisions made here survive a newer revision from the station (DESIGN.md 13),
+                    // and results arriving after a purge are purged as they come in.
+                    if (existing != null) AdminActions.MergeInto(record, existing);
+                    if (AdminState.Load(Store.Root).ContactsPurged) ContactPurge.Purge(record, ev);
+                    record.LivePath = "";
+                    File.WriteAllText(Path.Combine(staging, AttemptStore.RecordFileName), AttemptStore.ToJson(record));
                     if (Directory.Exists(final))
                     {
                         var old = Path.Combine(IncomingFolder, attemptId + "-old-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -170,19 +177,20 @@ namespace Smc.Core.Delivery
         /// <summary>
         /// One result per person: of the attempts sharing a contact (not voided), all but the
         /// earliest started are held for staff review. Applied again at every ingest, so a newer
-        /// revision from the station can't clear it; only an admin can (M5).
+        /// revision from the station can't clear it; a staff decision can, and then stands.
         /// </summary>
         private void FlagDuplicates(Attempt incoming)
         {
-            var key = incoming.Entrant.ContactKey;
-            if (string.IsNullOrEmpty(key)) return;
+            var hash = ContactPurge.KeyHash(incoming, ev);
+            if (hash.Length == 0) return;
             var group = Store.LoadAll()
-                .Where(a => a.Status != AttemptStatus.Voided && string.Equals(a.Entrant.ContactKey, key, StringComparison.Ordinal))
+                .Where(a => a.Status != AttemptStatus.Voided && ContactPurge.KeyHash(a, ev) == hash)
                 .OrderBy(a => a.StartedUtc).ThenBy(a => a.AttemptId, StringComparer.Ordinal).ToList();
             if (group.Count < 2) return;
             var first = group[0];
             foreach (var a in group.Skip(1))
             {
+                if (AdminActions.HasDecision(a)) continue;
                 var note = "Same contact as attempt " + first.AttemptId.Substring(0, 8) + " (" + first.Entrant.Name + ", station " + first.StationId +
                            "): two stations let this person compete, so this result waits for staff review.";
                 var changed = false;
@@ -206,9 +214,12 @@ namespace Smc.Core.Delivery
             lock (gate)
             {
                 Seen(r.StationId, DateTime.UtcNow);
-                if (registry.TryGetValue(r.ContactHash, out var held) && held.AttemptId != r.AttemptId) return Reservation.Duplicate;
-                if (Store.LoadAll().Any(a => a.Status != AttemptStatus.Voided && a.AttemptId != r.AttemptId
-                                             && a.Entrant.ContactKey.Length > 0 && ev.ContactHash(a.Entrant.ContactKey) == r.ContactHash))
+                var all = Store.LoadAll();
+                // Voiding the earlier entry frees the person: that is how staff override a duplicate.
+                if (registry.TryGetValue(r.ContactHash, out var held) && held.AttemptId != r.AttemptId
+                    && all.FirstOrDefault(a => a.AttemptId == held.AttemptId)?.Status != AttemptStatus.Voided)
+                    return Reservation.Duplicate;
+                if (all.Any(a => a.Status != AttemptStatus.Voided && a.AttemptId != r.AttemptId && ContactPurge.KeyHash(a, ev) == r.ContactHash))
                     return Reservation.Duplicate;
                 r.ReservedUtc = held?.ReservedUtc ?? DateTime.UtcNow;
                 registry[r.ContactHash] = r;
@@ -235,14 +246,60 @@ namespace Smc.Core.Delivery
         {
             lock (gate)
             {
-                var hashes = new HashSet<string>(registry.Keys, StringComparer.Ordinal);
-                foreach (var a in Store.LoadAll())
-                    if (a.Status != AttemptStatus.Voided && a.Entrant.ContactKey.Length > 0) hashes.Add(ev.ContactHash(a.Entrant.ContactKey));
+                var all = Store.LoadAll();
+                var voided = new HashSet<string>(all.Where(a => a.Status == AttemptStatus.Voided).Select(a => a.AttemptId), StringComparer.Ordinal);
+                var hashes = new HashSet<string>(registry.Where(p => !voided.Contains(p.Value.AttemptId)).Select(p => p.Key), StringComparer.Ordinal);
+                foreach (var a in all)
+                    if (a.Status != AttemptStatus.Voided && a.Entrant.ContactKey.Length > 0) hashes.Add(ContactPurge.KeyHash(a, ev));
                 return hashes.OrderBy(h => h, StringComparer.Ordinal).ToList();
             }
         }
 
         public List<LeaderboardRow> Leaderboard() => Ranking.Leaderboard.Rank(Store.LoadAll());
+
+        /// <summary>The leaderboard as stations get it: empty while frozen, so results can't leak before the awards.</summary>
+        public LeaderboardSnapshot Snapshot()
+        {
+            var frozen = AdminState.Load(Store.Root).Frozen;
+            return new LeaderboardSnapshot { Frozen = frozen, Rows = frozen ? new List<LeaderboardRow>() : Leaderboard() };
+        }
+
+        /// <summary>A staff decision on the host's copy. It stays this revision; a newer one from the station merges it.</summary>
+        public AdminAction Decide(string attemptId, string action, string where, string text = "", int stage = -1, long ms = 0)
+        {
+            lock (gate)
+            {
+                var a = Store.Load(attemptId) ?? throw new InvalidOperationException("No such attempt.");
+                var x = AdminActions.Apply(a, action, where, text, stage, ms);
+                Store.Save(a, newRevision: false);
+                return x;
+            }
+        }
+
+        /// <summary>Purges every contact here, and any that arrive later.</summary>
+        public int PurgeContacts()
+        {
+            lock (gate)
+            {
+                var state = AdminState.Load(Store.Root);
+                state.ContactsPurged = true;
+                state.Save(Store.Root);
+                var n = 0;
+                foreach (var a in Store.LoadAll())
+                    if (ContactPurge.Purge(a, ev)) { Store.Save(a, newRevision: false); n++; }
+                return n;
+            }
+        }
+
+        /// <summary>Contacts reserved with no result yet (a station died between registering and Start, or is competing now).</summary>
+        public List<Registration> OpenReservations()
+        {
+            lock (gate)
+            {
+                var ids = new HashSet<string>(Store.LoadAll().Select(a => a.AttemptId), StringComparer.Ordinal);
+                return registry.Values.Where(r => !ids.Contains(r.AttemptId)).OrderBy(r => r.ReservedUtc).ToList();
+            }
+        }
 
         private Dictionary<string, Registration> LoadRegistry()
         {

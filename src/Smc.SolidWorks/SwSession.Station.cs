@@ -176,6 +176,64 @@ namespace Smc.SolidWorks
             return doc.GetTitle();
         });
 
+        /// <summary>SolidWorks' process ID, to notice a crash (DESIGN.md 15).</summary>
+        public Task<int> GetProcessIdAsync() => worker.Run(() => Connect(allowLaunch: false).ProcessId);
+
+        /// <summary>The features that came with the attempt's template, kept in the record for resuming.</summary>
+        public Task<List<string>> GetTemplateFeaturesAsync() => worker.Run(() => templateFeatures.ToList());
+
+        /// <summary>SolidWorks is gone: forgets the dead connection, its documents and key bodies.</summary>
+        public Task ForgetSolidWorksAsync() => worker.Run(() =>
+        {
+            attemptDoc = null;
+            keys.Clear();
+            if (connection != null)
+            {
+                try { System.Runtime.InteropServices.Marshal.ReleaseComObject(connection.App); }
+                catch (Exception) { /* already dead */ }
+                connection = null;
+            }
+        });
+
+        /// <summary>
+        /// Closes an abandoned attempt's live part, if SolidWorks has it open, so the next participant
+        /// doesn't find it there. Only ever this one app-made part. Fine if SolidWorks isn't running.
+        /// </summary>
+        public Task CloseLivePartAsync(string workPath) => worker.Run(() =>
+        {
+            if (string.IsNullOrEmpty(workPath)) return;
+            try
+            {
+                var c = Connect(allowLaunch: false);
+                if (c.App.GetOpenDocumentByName(workPath) is ModelDoc2 doc)
+                {
+                    c.App.CloseDoc(doc.GetTitle());
+                    RestoreWorkingDirectory(c.App);
+                    Log.Info("Closed the abandoned part " + workPath);
+                }
+            }
+            catch (Exception ex) when (ex is SwConnectException || ex is System.Runtime.InteropServices.COMException)
+            {
+                Log.Warn("Closing the abandoned part: " + ex.Message);
+            }
+        });
+
+        /// <summary>
+        /// Picks up an interrupted attempt (DESIGN.md 15): its part if SolidWorks still has it open,
+        /// else its last save. <see cref="GradingException"/> if the part can't be opened.
+        /// </summary>
+        public Task ResumePartAsync(string newAttemptId, string workPath, IEnumerable<string> templateFeatureNames) => worker.Run(() =>
+        {
+            var c = RequireSupported(Connect(allowLaunch: true));
+            attemptWorkPath = workPath;
+            attemptId = newAttemptId;
+            templateFeatures.Clear();
+            templateFeatures.UnionWith(templateFeatureNames);
+            attemptDoc = c.App.GetOpenDocumentByName(workPath) as ModelDoc2 ?? Documents.Open(c.App, workPath, readOnly: false);
+            RestoreWorkingDirectory(c.App);
+            Log.Info("Attempt " + newAttemptId + " resumed from " + workPath);
+        });
+
         /// <summary>
         /// At the start of each part: makes the attempt's part the active document (grading
         /// may have left another one active) and notes its state, so

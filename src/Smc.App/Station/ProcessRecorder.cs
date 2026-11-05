@@ -53,7 +53,9 @@ namespace Smc.App.Station
         public ProcessRecorder(string attemptFolder)
         {
             this.attemptFolder = attemptFolder;
-            Directory.CreateDirectory(Path.Combine(attemptFolder, FolderName));
+            var folder = Path.Combine(attemptFolder, FolderName);
+            Directory.CreateDirectory(folder);
+            next = Directory.GetFiles(folder).Length + 1; // after a crash: don't overwrite the shots so far
         }
 
         /// <summary>Hands over the current part's shots (for its record) and starts the next part's list.</summary>

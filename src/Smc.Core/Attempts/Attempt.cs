@@ -68,6 +68,10 @@ namespace Smc.Core.Attempts
         public int Index { get; set; }
         public string Title { get; set; } = "";
         public long ElapsedMs { get; set; }
+
+        /// <summary>Time staff or a recovery took off <see cref="ElapsedMs"/> (a crash's downtime, DESIGN.md 15).</summary>
+        public long CreditedMs { get; set; }
+
         public bool AutoSubmitted { get; set; }
 
         /// <summary>Brainstorm used before this part (not in <see cref="ElapsedMs"/>); 0 if none.</summary>
@@ -119,6 +123,24 @@ namespace Smc.Core.Attempts
         public int StagesPassed { get; set; }
     }
 
+    /// <summary>
+    /// The contest clock as last saved while modeling (every few seconds), so an attempt can
+    /// resume after the app crashes, with only the time up to the crash counted (DESIGN.md 15).
+    /// </summary>
+    public sealed class AttemptClock
+    {
+        public long ElapsedMs { get; set; }
+
+        /// <summary>The part being modeled (0-based), and the clock when it started.</summary>
+        public int StageIndex { get; set; }
+
+        public long StageStartMs { get; set; }
+        public DateTime SavedUtc { get; set; }
+
+        /// <summary>Features that came with the template, for the date check after resuming.</summary>
+        public List<string> TemplateFeatures { get; set; } = new List<string>();
+    }
+
     /// <summary>attempt.json: the whole record of one entrant's attempt.</summary>
     public sealed class Attempt
     {
@@ -145,5 +167,14 @@ namespace Smc.Core.Attempts
         public string ProcessVideo { get; set; } = "";
 
         public List<string> AdminNotes { get; set; } = new List<string>();
+
+        /// <summary>Every staff decision on this attempt (DESIGN.md 13); travels with it to the host.</summary>
+        public List<AdminAction> AdminHistory { get; set; } = new List<AdminAction>();
+
+        /// <summary>The live part while modeling: a random temp path, off the data folder (DESIGN.md 8). Empty once finished.</summary>
+        public string LivePath { get; set; } = "";
+
+        /// <summary>The last saved clock while in progress; null once finished.</summary>
+        public AttemptClock? Clock { get; set; }
     }
 }

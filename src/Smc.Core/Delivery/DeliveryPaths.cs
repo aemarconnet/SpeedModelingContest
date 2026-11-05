@@ -19,6 +19,9 @@ namespace Smc.Core.Delivery
         public const string RegistryFile = "registry.json";
         public const string LeaderboardFile = "leaderboard.json";
 
+        /// <summary>In a shared folder's event root: the leaderboard is frozen for every station (DESIGN.md 12).</summary>
+        public const string FrozenFlagFile = "frozen";
+
         private static readonly Regex AttemptIdPattern = new Regex("^[0-9a-f]{32}$", RegexOptions.CultureInvariant);
 
         public static string EventRoot(string root, string folderName, string eventId) =>

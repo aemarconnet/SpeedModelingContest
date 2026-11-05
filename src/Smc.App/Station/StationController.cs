@@ -147,12 +147,19 @@ namespace Smc.App.Station
         {
             window.Show(Screens.Message("Preparing the station",
                 "Starting SolidWorks and checking the answer key" + (Event.Stages.Count > 1 ? "s" : "") + ". This can take a minute."));
+            await LoadKeysCoreAsync(selfTest: true);
+            SetUpDelivery();
+            if (!ShowInterruptedAttempt()) ShowIdle();
+        }
+
+        private async Task LoadKeysCoreAsync(bool selfTest)
+        {
             EventKeys loaded;
             // A sealed event's keys are decrypted to a temp folder only while SolidWorks loads them.
             var files = TempKeyFiles.Write(package!);
             try
             {
-                loaded = await sw.PrepareEventAsync(files.Paths.ToList(), selfTest: true, Event.Integrity.ForbiddenFeatureTypes);
+                loaded = await sw.PrepareEventAsync(files.Paths.ToList(), selfTest, Event.Integrity.ForbiddenFeatureTypes);
             }
             finally
             {
@@ -166,8 +173,6 @@ namespace Smc.App.Station
                 if (problems.Count > 0)
                     Log.Warn("Key " + (i + 1) + " measures differently on this PC than when the event was prepared (" + secrets.PreparedWith + "): " + string.Join("; ", problems));
             }
-            SetUpDelivery();
-            ShowIdle();
         }
 
         private void OpenPrepare()
@@ -185,7 +190,7 @@ namespace Smc.App.Station
             pending = null;
             ReleaseReservation(); // back to idle before Start: the person may register again
             WindowDocking.FillScreen(window);
-            idleScreen = ResultScreens.Idle(Event.Name, Rank(), Event.Stages.Count, ShowInstructions);
+            idleScreen = ResultScreens.Idle(Event.Name, Rank(), Event.Stages.Count, ShowInstructions, IsFrozen());
             ShowBoardScreen(idleScreen);
         }
 
@@ -225,9 +230,12 @@ namespace Smc.App.Station
                 pending = null;
                 pendingAttemptId = null; // Start pressed: the reservation is permanent (DESIGN.md 10)
                 reservedHash = null;
+                // A sealed event's live part stays out of the data folder (DESIGN.md 8).
+                var work = package!.IsSealed ? LivePart.NewPath() : Path.Combine(Store.FolderFor(attempt.AttemptId), "work.SLDPRT");
+                attempt.LivePath = work;
                 Store.Save(attempt);
-                var work = Path.Combine(Store.FolderFor(attempt.AttemptId), "work.SLDPRT");
                 await sw.StartPartAsync(Event.TemplatePath, attempt.AttemptId, work);
+                templateFeatures = await sw.GetTemplateFeaturesAsync();
                 recorder = Event.RecordProcess ? new ProcessRecorder(Store.FolderFor(attempt.AttemptId)) : null;
                 openedDocuments.Clear();
                 clock.Reset();
@@ -263,6 +271,7 @@ namespace Smc.App.Station
 
             swFrame = new IntPtr(await sw.GetFrameHandleAsync());
             await sw.ActivateAttemptPartAsync();
+            await WatchSolidWorksAsync();
 
             var seconds = Event.BrainstormFor(stageIndex);
             if (seconds > 0) BeginBrainstorm(seconds);
@@ -354,12 +363,18 @@ namespace Smc.App.Station
             modelPoll.Restart();
             fastPoll = false;
             settingsGrace = 0;
+            SaveHeartbeat();
             WindowDocking.SideBySide(window, swFrame, station.DrawingWidthPct / 100.0);
             OnTick();
         }
 
         private void OnTick()
         {
+            if (SolidWorksGone())
+            {
+                OnSolidWorksGone();
+                return;
+            }
             if (inBrainstorm)
             {
                 OnBrainstormTick();
@@ -384,6 +399,7 @@ namespace Smc.App.Station
                 }
             }
             modeling.UpdateClock(ContestClock.Format(clock.Elapsed), remaining.HasValue ? ContestClock.Format(remaining.Value).Split('.')[0] : null, warn);
+            if (heartbeat.ElapsedMilliseconds >= HeartbeatMs) SaveHeartbeat();
 
             if (!pollingModel && !submitting && modelPoll.ElapsedMilliseconds >= (fastPoll ? ModelPollFastMs : ModelPollMs))
             {
@@ -529,6 +545,10 @@ namespace Smc.App.Station
             openedDocuments.Clear();
             a.Stages.Add(record);
             Store.Save(a);
+            // This part's copy and overlay can't be opened during the next part (DESIGN.md 8).
+            var sealing = package!;
+            try { await Task.Run(() => AtRest.SealFolder(sealing, folder, a.AttemptId, partsOnly: true)); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Warn("Sealing the finished part: " + ex.Message); }
 
             var timeLeft = clock.Remaining(Event.TimeLimitSec);
             if (AttemptScoring.ShouldContinue(a.Stages, a.StageCount) && !record.NeedsReview && (timeLeft == null || timeLeft > TimeSpan.Zero))
@@ -618,16 +638,25 @@ namespace Smc.App.Station
                 : AttemptStatus.Graded;
 
             // Every stage's part goes to submissions under the person's name: Part 1 as it was
-            // submitted, then Part 2 (same document, continued).
-            foreach (var stage in a.Stages)
+            // submitted, then Part 2 (same document, continued). A sealed event has no plain copies
+            // during the event: staff export them afterwards (DESIGN.md 8, 13).
+            if (!package!.IsSealed)
             {
-                if (!File.Exists(stage.PartFile)) continue;
-                try { File.Copy(stage.PartFile, Store.SubmissionPath(a.Entrant.Name, Event.Name, stage.Title)); }
-                catch (Exception ex) { Log.Warn("Copying " + stage.Title + " to submissions: " + ex.Message); }
+                foreach (var stage in a.Stages)
+                {
+                    if (!File.Exists(stage.PartFile)) continue;
+                    try { File.Copy(stage.PartFile, Store.SubmissionPath(a.Entrant.Name, Event.Name, stage.Title)); }
+                    catch (Exception ex) { Log.Warn("Copying " + stage.Title + " to submissions: " + ex.Message); }
+                }
             }
+            var live = a.LivePath;
+            a.LivePath = "";
+            a.Clock = null;
             Store.Save(a);
             Log.Info(string.Format("Attempt {0} finished: {1}, tier {2}, {3} ms", a.AttemptId, a.Status, a.Final.Tier, a.Final.TotalMs));
             try { await sw.FinishAttemptAsync(); } catch (Exception ex) { Log.Warn("Closing the part: " + ex.Message); }
+            LivePart.Delete(live);
+            StopWatchingSolidWorks();
             modeling = null;
             var recorded = recorder != null;
             recorder = null;
@@ -647,7 +676,7 @@ namespace Smc.App.Station
                 await Video.ProcessVideo.MakeAsync(Video.ProcessVideo.Describe(a, Event, package!.ReadDrawing), Store.FolderFor(a.AttemptId), path).ConfigureAwait(false);
                 a.ProcessVideo = path;
                 Store.Save(a);
-                File.Copy(path, Store.SubmissionPath(a.Entrant.Name, eventName, "process video", ".mp4"));
+                if (!package!.IsSealed) File.Copy(path, Store.SubmissionPath(a.Entrant.Name, eventName, "process video", ".mp4"));
             }
             catch (Exception ex)
             {
@@ -672,7 +701,7 @@ namespace Smc.App.Station
                 var f = a.Final!;
                 m.Tier = f.Tier;
                 m.Facts.Add(("Your time", ContestClock.Format(f.TotalMs)));
-                if (row != null)
+                if (row != null && !IsFrozen())
                     m.Facts.Add(("Rank", "#" + row.Rank + " of " + rows.Count + "   (#" + row.TierRank + " in Tier " + row.Tier + ")"));
                 m.Facts.Add(("Mass / volume error", last.ErrorPct.ToString("0.####", CultureInfo.InvariantCulture) + " %"));
                 if (last.OverlapPct.HasValue)
@@ -692,7 +721,7 @@ namespace Smc.App.Station
 
         private void ShowLeaderboard(string? highlight)
         {
-            ShowBoardScreen(ResultScreens.Leaderboard(Event.Name, Rank(), highlight, Event.Stages.Count, ShowIdle));
+            ShowBoardScreen(ResultScreens.Leaderboard(Event.Name, Rank(), highlight, Event.Stages.Count, ShowIdle, IsFrozen()));
             idleReturn.Stop();
             idleReturn.Start();
         }
@@ -710,6 +739,44 @@ namespace Smc.App.Station
             return window.AskPasswordAsync(title, "Staff only: enter the event password.", okText, typed => Task.Run(() => p.CheckPassword(typed)));
         }
 
+        // Shared by Ctrl+Shift+X and the Recovery screen: the attempt is already marked for staff.
+        private async Task EndAbortedAsync()
+        {
+            var a = attempt!;
+            var live = a.LivePath;
+            a.Status = AttemptStatus.Aborted;
+            a.FinishedUtc = DateTime.UtcNow;
+            a.LivePath = "";
+            a.Clock = null;
+            Store.Save(a);
+            videoTask = DeliverWhenReadyAsync(a, Task.CompletedTask); // the host learns the contact was used (DESIGN.md 10)
+            attempt = null;
+            modeling = null;
+            recorder = null; // shots stay in the attempt folder; no video for an aborted attempt
+            try { await sw.FinishAttemptAsync(); } catch (Exception ex) { Log.Warn("Closing the part: " + ex.Message); }
+            await sw.CloseLivePartAsync(live); // after an app crash this session never held the part
+            LivePart.Delete(live);
+            StopWatchingSolidWorks();
+            if (keysLost)
+            {
+                // SolidWorks crashed: the next attempt needs the keys back in a new SolidWorks.
+                window.Show(Screens.Message("Getting SolidWorks ready", "Starting SolidWorks for the next attempt. This can take a minute."));
+                try
+                {
+                    await LoadKeysCoreAsync(selfTest: false);
+                    keysLost = false;
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Reloading the keys after a SolidWorks crash", ex);
+                    window.Show(Screens.Message("The station isn't ready", ex.Message,
+                        ("Try again", () => _ = StartAsync(), true), ("Quit", () => window.Close(), false)));
+                    return;
+                }
+            }
+            ShowIdle();
+        }
+
         private async void OnStaffKey(Key key)
         {
             if (window.IsAskingPassword) return;
@@ -720,6 +787,14 @@ namespace Smc.App.Station
                     break;
                 case Key.D:
                     if (await StaffAsync("Open diagnostics", "Open diagnostics")) new MainWindow().Show();
+                    break;
+                case Key.A:
+                    if (attempt != null || submitting)
+                    {
+                        window.ShowToast("The admin panel opens between attempts. To stop this one: Ctrl+Shift+X.");
+                        return;
+                    }
+                    if (await StaffAsync("Open the admin panel", "Open") && attempt == null) OpenAdmin();
                     break;
                 case Key.U:
                     if (attempt != null || submitting)
@@ -739,13 +814,7 @@ namespace Smc.App.Station
                     attempt.Status = AttemptStatus.Aborted;
                     attempt.FinishedUtc = DateTime.UtcNow;
                     attempt.AdminNotes.Add("Aborted by staff at " + DateTime.Now.ToString("g", CultureInfo.CurrentCulture));
-                    Store.Save(attempt);
-                    _ = QueueDelivery(attempt); // the host learns the contact was used (DESIGN.md 10)
-                    attempt = null;
-                    modeling = null;
-                    recorder = null; // shots stay in the attempt folder; no video for an aborted attempt
-                    try { await sw.FinishAttemptAsync(); } catch (Exception ex) { Log.Warn("Closing the part: " + ex.Message); }
-                    ShowIdle();
+                    await EndAbortedAsync();
                     break;
             }
         }

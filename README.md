@@ -15,9 +15,10 @@ and posted to a live tiered leaderboard.
 Milestones **M0** (toolchain and spikes), **M1** (grading engine),
 **M2** (the single-PC station with two-part events, time limit and
 integrity checks), **M3** (sealed events, the Prepare Event tool and the
-staff password) and **M4** (results between PCs by network host, shared
-folder or USB stick, and the host's audience leaderboard) are done. Next is
-M5: the admin panel. See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
+staff password), **M4** (results between PCs by network host, shared
+folder or USB stick, and the host's audience leaderboard) and **M5** (the
+admin panel, crash recovery, and parts kept encrypted on the station) are
+done. Next is M6: field readiness. See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
 [docs/DESIGN.md](docs/DESIGN.md); section 16.3 lists the milestones.
 
 ## Build
@@ -45,8 +46,8 @@ keeps `events\`, `data\` (results), `logs\` and `station.json`.
 
 The first command builds a two-part sample event (keys made in SOLIDWORKS)
 and a `station.json`; the second runs the station. Staff keys:
-Ctrl+Shift+Q quit, Ctrl+Shift+X abort the current attempt,
-Ctrl+Shift+D diagnostics, Ctrl+Shift+U sync with a USB stick.
+Ctrl+Shift+A admin panel, Ctrl+Shift+Q quit, Ctrl+Shift+X abort the current
+attempt, Ctrl+Shift+D diagnostics, Ctrl+Shift+U sync with a USB stick.
 
 The sample is a *plain* event: its drawings and keys are ordinary files,
 fine for a rehearsal. For a real event, seal it:
@@ -139,6 +140,35 @@ The host PC (no SOLIDWORKS needed):
   two stations that couldn't check each other, the host holds the later
   result for staff review.
 
+## During and after the event
+
+**Admin panel** (Ctrl+Shift+A and the event password, between attempts; on
+the host it lists everyone's results, on a station its own):
+- **Results:** details, flags and overlay for each attempt. Approve a result
+  held for review, disqualify, void or reinstate, add notes, credit time. To
+  let someone enter again, void their earlier entry. Decisions made at the
+  host stand, even if the station re-sends that result later.
+- **Leaderboard:** freeze for the awards. Boards say "Results revealed at
+  the awards"; participants still see their own tier and time.
+- **Data:** export all results to CSV (with contacts), export submissions,
+  sync a USB stick, purge contact details after the event. Purging keeps the
+  results and a scrambled key, so a purged person still can't enter again.
+- **Station settings** and, on the host, reservations with no result yet.
+
+**Parts stay encrypted on the station.** For a sealed event, the part being
+modeled lives in a random temp folder, and each finished part, overlay,
+process shot and video in `data\` is encrypted, so a later participant can't
+open them with File > Open. Use **Export submissions** to get the plain
+files, named for the grading macro (`First Last - Event Part 1.SLDPRT`). A
+plain (rehearsal) event keeps ordinary files in `submissions\`.
+
+**Crashes.** If SolidWorks closes mid-attempt, the clock pauses. If the
+station itself stops, restarting it finds the attempt, with its time up to
+the crash (the clock is saved every 5 s). Either way a Recovery screen offers
+staff (with the event password) three choices: resume from the part's last
+save, end and grade the last save, or abort. The time it was down isn't
+counted, and the record says what happened.
+
 ## Run
 
 | Command | What it does |
@@ -150,7 +180,7 @@ The host PC (no SOLIDWORKS needed):
 | `SpeedModelingContest.exe prepare-event <plainEventFolder> --password-file <file> [--out <eventsFolder>] [--id <id>] [--name <name>] [--replace] [--use]` | The same from the command line, from a plain event folder. The password is read from a file so it never shows in the process list |
 | `SpeedModelingContest.exe make-sample-event [eventsFolder] [--keep-open]` | Builds the two-part sample event (plain; keys made in SOLIDWORKS) and, if missing, a `station.json` that runs it |
 | `SpeedModelingContest.exe robot part1\|part1-ui\|part2\|wrong\|close\|peek --doc <work.SLDPRT> [--open <file>]` | Test hook: models a sample answer into that open part as a participant would, closes it, or opens another file (peek). `part1-ui` leaves its sketch open a moment and runs Boss-Extrude through its real PropertyManager, for the before-exit and settings shots |
-| `SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--password-file <file>] [--out v.mp4]` | Rebuilds an attempt's process video (MP4) from the shots the station took as the participant modeled; a sealed event's drawings need the password |
+| `SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--password-file <file>] [--out v.mp4]` | Rebuilds an attempt's process video (MP4) from the shots the station took as the participant modeled; a sealed event's drawings and sealed shots need the password, and sealed shots need `--out` |
 | `SpeedModelingContest.exe recent-files` / `probe-recent [folder]` | Support: SOLIDWORKS' Recent Documents list, and which ways of saving and opening parts add to it |
 | `SpeedModelingContest.exe open-docs` | Support: the documents open in SOLIDWORKS (visible or hidden, with paths), as the "other documents opened" check sees them |
 | `SpeedModelingContest.exe spike-sw [--keep-open] [--out r.json]` | Connects to SOLIDWORKS (starting it if needed), runs the smoke test, and closes it again if this run started it |

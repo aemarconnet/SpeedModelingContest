@@ -691,12 +691,21 @@ every change; hundreds of rows take microseconds.
   start there. The app restores the working directory it found after
   every open: keys, the attempt part, a reopen, and grading. If that
   directory was itself a contest folder, the user's Documents is used.
-- **Known gap.** SolidWorks still adds each opened document's folder to
-  its Recent Folders list (`OpenDoc7` has no flag for that). Finished
-  attempts' parts stay readable in `data\`: anyone who browses there
-  with File > Open can open them. Opening one is caught by the hard
-  check above, so it is detected, not prevented. Section 16.3 proposes
-  encrypting finished parts at rest.
+- **The gap, closed in M5 for sealed events** (agreed 2026-11-05).
+  SolidWorks still adds each opened document's folder to its Recent
+  Folders list (`OpenDoc7` has no flag for that), but those folders no
+  longer lead anywhere useful:
+  - The live part sits in `%TEMP%\smc-live-<random>\` and is removed when
+    the attempt ends.
+  - Each part's copy and overlay part are sealed right after that part is
+    graded, and the overlay picture, shots and video after the video is
+    made: `<file>.sealed`, bound to the attempt and file name (`AtRest`).
+    So during Part 2 only Part 1's overlay picture, a picture of a part
+    already solved, is unsealed.
+  - No plain `submissions\` copies are made during a sealed event; staff
+    use Export submissions afterwards.
+
+  A plain (rehearsal) event keeps ordinary files and `submissions\`.
 
 ---
 
@@ -878,8 +887,8 @@ replayed request is harmless because every write is idempotent.
 - **Host screen (M4, agreed 2026-11-05):** a "Latest finisher" banner for
   10 s when a new ranked result arrives (the row is highlighted too), and a
   slow crawl (about 37 px/s) when the board is taller than the screen,
-  resting 6 s at the top and bottom. The pinned top 3 and freeze are left
-  for M5.
+  resting 6 s at the top and bottom. Freeze came in M5 (section 13). The
+  pinned top 3 isn't built.
 
 ---
 
@@ -929,6 +938,34 @@ Opened with **Ctrl+Shift+A** and the event admin password.
 Every admin action is appended to `attempt.admin.history` with time and
 station, and travels with the attempt package.
 
+**Built in M5 (2026-11-05)** (`Smc.App\Admin\AdminWindow.cs`, `Smc.Core\Admin`).
+Opened between attempts, on the host (everyone's results) and on stations
+(their own). Not built from the table above: a "choose event" control
+(`station.json` names the event).
+- **Decisions** (`AdminActions`): Approve (held → Graded), Disqualify, Void,
+  Reinstate (back to the status before the void), Note, Credit time. Each
+  goes in `Attempt.AdminHistory`. A decision that doesn't apply is refused
+  with a reason and not recorded.
+- **Host and station agree:** a station's decision goes out as a new
+  revision. At ingest the host replays its own decisions onto a newer
+  revision (`MergeInto`), so a re-send can't undo them. An attempt with a
+  decision is no longer flagged as a duplicate.
+- **Override a duplicate:** void the earlier entry. A voided attempt frees
+  its contact at the station and the host.
+- **Purge** (`ContactPurge`, agreed 2026-11-05): `Contact` is emptied and
+  `ContactKey` becomes `hash:<salted hash>`, so the person is still refused.
+  The host remembers it purged (`admin.json`), and purges results that
+  arrive later too.
+- **CSV** (`ResultsCsv`): one row per attempt, including contacts and
+  per-part figures; UTF-8 with BOM; RFC 4180 quoting. A typed-in value
+  starting `= + - @` gets a leading `'`, so it can't run as a formula.
+- **Freeze** (`AdminState` in `admin.json`): the host's `GET /leaderboard`
+  and the stick's `leaderboard.json` become `{frozen, rows}`, with no rows
+  while frozen. A shared folder holds a `frozen` flag file. Result screens
+  drop the rank; the host's banner stops.
+- **Reservations** (host): people registered with no result yet can be
+  released, if their station stopped before Start.
+
 ---
 
 ## 14. Drawing viewer [Design]
@@ -975,6 +1012,26 @@ station, and travels with the attempt package.
 | Grading throws | Retried once (as in the macro). Then stage status `NeedsReview` with the error. Mass and volume are still recorded if those succeeded. |
 | Host unreachable | The outbox keeps retrying. A red "results not yet delivered: N" indicator appears in the station's admin corner, not on the participant's screen. |
 | Disk full / write error | Fails safe: the attempt is kept in memory, admin is alerted, and the station won't start a new attempt until resolved. |
+
+**Recovery as built in M5 (2026-11-05)** (`StationController.Recovery.cs`).
+- The station watches SolidWorks' process during an attempt, and saves the
+  clock in `attempt.json` every 5 s (`AttemptClock`, with the part reached
+  and the template's features).
+- After a SolidWorks crash the clock is already paused, so the downtime is
+  excluded by construction; it goes in the record as a staff note rather
+  than as a time credit, which would subtract it twice.
+- After an app crash (agreed 2026-11-05), only the time up to the last saved
+  clock counts: up to 5 s of real modeling can be lost, in the participant's
+  favour. Parts already graded stay graded.
+- The Recovery screen offers, with the staff password: resume from the
+  part's last save (work since then is lost, so the instructions say press
+  Ctrl+S now and then), end and grade the last save, or abort. Aborting closes
+  the abandoned part in SolidWorks and reloads the keys if SolidWorks had
+  crashed.
+- An interrupted attempt with no saved clock never reached modeling; it is
+  marked aborted at the next start.
+- **Not built:** the "disk full" row above still ends in an error rather
+  than holding the attempt in memory.
 
 Logs: `logs/smc-YYYYMMDD.log`, one line per state change, SolidWorks
 call failure and delivery result. A failure dialog copies a diagnostic
@@ -1347,6 +1404,35 @@ M4 observations:
   127.0.0.1, and the e2e host uses `ListenAddress` 127.0.0.1. The app
   leaves the rules alone; staff can remove them.
 - A real event's host PC needs the firewall prompt answered once (README).
+
+**M5 status: done (2026-11-05).** Admin panel, crash recovery, and parts
+sealed at rest (sections 8, 13, 15; decisions agreed 2026-11-05).
+- Unit tests: 156 pass. The 13 new ones cover decisions and their replay on a
+  newer revision, duplicate override, purge, CSV, freeze, sealing at rest, and
+  clock restore.
+- End to end on this PC, with test copies in `dist\m5` (host, S1, S2):
+
+| Scenario | Result |
+|---|---|
+| Review, 97 s | The live part was in `%TEMP%\smc-live-*`, and no live folder was left. A station's data held only `.sealed` files and records; no plain submissions. A duplicate from an offline station was held; approved at the host, it joined the board; voided, it left. A note added at the station arrived as a new revision without undoing the host's decisions (history: Note@S2, Approve@HOST, Void@HOST). |
+| Freeze | The host and a server-mode station both showed "Results revealed at the awards" within seconds, and the results came back on reveal. Not run end to end: the shared-folder flag and the stick's frozen state (the latter is covered by code paths and the host API test). |
+| Exports | The CSV had a BOM and the right rows. A sealed station's export wrote macro-named parts and the video; the exported part opened in SolidWorks and graded Tier 1 against itself. |
+| Purge | No email left in any host record, and the purged person was refused. |
+| SolidWorks crash, part of 224 s | SolidWorks was killed mid-attempt (only the one the test's station had launched). Recovery appeared within 1 s, with the clock paused at 00:05.4. After Resume the part came back from its last save: 11.9 s total against 15 s of downtime, Tier 1. Aborting instead, the next attempt graded normally (keys reloaded). |
+| App crash | Station killed mid-attempt. Restart showed Recovery with the clock at 00:10.1. Resume: Tier 1, 15.1 s, downtime not counted. End and grade: graded the last save. Abort: part closed in SolidWorks, its live folder gone. |
+
+M5 observations:
+- The first recovery run passed its checks but showed two bugs, both fixed
+  and now asserted: aborting after an app crash left the abandoned part open
+  in SolidWorks, where the next participant would see it; and aborting after
+  a SolidWorks crash didn't reload the keys.
+- After a crash, the robot models through the API, so a person modeling after
+  Resume hasn't been tested. The restarted SolidWorks's window was checked:
+  visible, and docked beside the panel.
+- A restarted station attaches to a SolidWorks it didn't launch, so it leaves
+  that SolidWorks running when it quits.
+- Not built: pinned top 3 (section 12), the "choose event" control (section
+  13), and holding an attempt in memory on a full disk (section 15).
 
 ---
 

@@ -68,6 +68,7 @@ namespace Smc.App.Host
         }
 
         private EventConfig Event => package?.Config ?? throw new InvalidOperationException("No event loaded.");
+        private bool IsFrozen => store != null && Smc.Core.Admin.AdminState.Load(store.Store.Root).Frozen;
 
         public async Task StartAsync()
         {
@@ -155,7 +156,7 @@ namespace Smc.App.Host
         {
             lastResultUtc = DateTime.UtcNow;
             var a = o.Attempt;
-            if (o.Result == IngestResult.New && a != null && Leaderboard.IsRanked(a))
+            if (o.Result == IngestResult.New && a != null && Leaderboard.IsRanked(a) && !IsFrozen)
             {
                 highlight = a.AttemptId;
                 ShowBoard();
@@ -228,9 +229,10 @@ namespace Smc.App.Host
         {
             if (store == null) return;
             var rows = store.Leaderboard();
+            var frozen = IsFrozen;
             var head = new Grid { Margin = new Thickness(32, 24, 32, 8) };
             head.Children.Add(Ui.Column(Ui.Title(Event.Name + " · Leaderboard"),
-                Ui.Subtitle(rows.Count + " ranked " + (rows.Count == 1 ? "entry" : "entries") + ". Model it fast, model it right: accuracy first, then time.")));
+                Ui.Subtitle(frozen ? "Model it fast, model it right: accuracy first, then time." : rows.Count + " ranked " + (rows.Count == 1 ? "entry" : "entries") + ". Model it fast, model it right: accuracy first, then time.")));
 
             bannerText = new TextBlock { Foreground = Brushes.White, FontSize = 28, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
             banner = new Border
@@ -245,7 +247,7 @@ namespace Smc.App.Host
             AutomationPropertiesName(banner, "Latest finisher");
             statusText = new TextBlock { FontSize = 14, Foreground = Ui.Brush("MutedBrush"), Margin = new Thickness(32, 6, 32, 10), TextWrapping = TextWrapping.Wrap };
 
-            var board = ResultScreens.Board(rows, highlight, Event.Stages.Count);
+            var board = frozen ? ResultScreens.Frozen() : ResultScreens.Board(rows, highlight, Event.Stages.Count);
             scroller = board as ScrollViewer;
             if (scroller != null) scroller.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
             scrollPauseUntil = DateTime.UtcNow + TimeSpan.FromSeconds(highlight != null ? 10 : 5);
@@ -376,7 +378,35 @@ namespace Smc.App.Host
                 case Key.U:
                     if (await StaffAsync("Sync results from a USB stick", "Sync")) await SyncUsbAsync();
                     break;
+                case Key.A:
+                    if (await StaffAsync("Open the admin panel", "Open")) await OpenAdminAsync();
+                    break;
             }
+        }
+
+        private async Task OpenAdminAsync()
+        {
+            var ctx = new Admin.AdminContext(package!, store!.Store, station.StationId)
+            {
+                Host = store,
+                AppFolder = AppFolder,
+                FreezeChanged = frozen =>
+                {
+                    // Stations reading a shared folder follow its flag; server stations ask this host.
+                    var share = station.Delivery.SharedFolder;
+                    if (string.IsNullOrWhiteSpace(share)) return;
+                    var flag = Path.Combine(DeliveryPaths.EventRoot(share, DeliveryPaths.DefaultFolderName, Event.EventId), DeliveryPaths.FrozenFlagFile);
+                    try
+                    {
+                        if (frozen) DeliveryPaths.WriteAtomic(flag, new byte[0]);
+                        else if (File.Exists(flag)) File.Delete(flag);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Warn("Shared folder's freeze flag: " + ex.Message); }
+                },
+            };
+            new Admin.AdminWindow(ctx) { Owner = window }.ShowDialog();
+            if (ctx.SyncUsbRequested) await SyncUsbAsync();
+            else ShowBoard();
         }
 
         private bool CanClose()

@@ -47,8 +47,19 @@ namespace Smc.Core.Delivery
                         if (rel.Equals(AttemptStore.RecordFileName, StringComparison.OrdinalIgnoreCase)) continue;
                         if (Skipped.Any(s => rel.Equals(s, StringComparison.OrdinalIgnoreCase))) continue;
                         if (name.IndexOf(".tmp", StringComparison.OrdinalIgnoreCase) >= 0 || name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase)) continue;
-                        var level = Stored.Contains(Path.GetExtension(name).ToLowerInvariant()) ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
-                        zip.CreateEntryFromFile(file, rel.Replace('\\', '/'), level);
+                        // A file sealed at rest travels inside the sealed package under its plain name.
+                        var isSealed = rel.EndsWith(AtRest.Extension, StringComparison.OrdinalIgnoreCase);
+                        var plainRel = isSealed ? rel.Substring(0, rel.Length - AtRest.Extension.Length) : rel;
+                        var level = Stored.Contains(Path.GetExtension(plainRel).ToLowerInvariant()) ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
+                        if (isSealed)
+                        {
+                            var plain = ev.OpenBytes(AtRest.Label(ev.Config.EventId, attempt.AttemptId, plainRel), File.ReadAllBytes(file));
+                            using (var s = zip.CreateEntry(plainRel.Replace('\\', '/'), level).Open()) s.Write(plain, 0, plain.Length);
+                        }
+                        else
+                        {
+                            zip.CreateEntryFromFile(file, rel.Replace('\\', '/'), level);
+                        }
                     }
                 }
                 return ev.SealBytes(Label(ev.Config.EventId, attempt.AttemptId), ms.ToArray());

@@ -97,7 +97,7 @@ namespace Smc.Core.Delivery
             }
             Directory.CreateDirectory(eventRoot);
             DeliveryPaths.WriteAtomic(Path.Combine(eventRoot, DeliveryPaths.RegistryFile), Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(store.KnownContactHashes(), Formatting.Indented)));
-            DeliveryPaths.WriteAtomic(Path.Combine(eventRoot, DeliveryPaths.LeaderboardFile), Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(store.Leaderboard(), Formatting.Indented)));
+            DeliveryPaths.WriteAtomic(Path.Combine(eventRoot, DeliveryPaths.LeaderboardFile), Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(store.Snapshot(), Formatting.Indented)));
             Log.Info(string.Format("USB sync from {0}: {1} new, {2} updated, {3} already here, {4} refused",
                 eventRoot, result.Count(IngestResult.New), result.Count(IngestResult.Updated),
                 result.Count(IngestResult.Same) + result.Count(IngestResult.Older), result.Count(IngestResult.Rejected)));
@@ -109,6 +109,7 @@ namespace Smc.Core.Delivery
         {
             public HashSet<string> ContactHashes { get; } = new HashSet<string>(StringComparer.Ordinal);
             public List<LeaderboardRow> Rows { get; } = new List<LeaderboardRow>();
+            public bool Frozen { get; private set; }
 
             public static Snapshot Load(string folder)
             {
@@ -120,7 +121,11 @@ namespace Smc.Core.Delivery
                         s.ContactHashes.UnionWith(JsonConvert.DeserializeObject<List<string>>(File.ReadAllText(registry)) ?? new List<string>());
                     var board = Path.Combine(folder, DeliveryPaths.LeaderboardFile);
                     if (File.Exists(board))
-                        s.Rows.AddRange(JsonConvert.DeserializeObject<List<LeaderboardRow>>(File.ReadAllText(board)) ?? new List<LeaderboardRow>());
+                    {
+                        var snapshot = JsonConvert.DeserializeObject<Admin.LeaderboardSnapshot>(File.ReadAllText(board)) ?? new Admin.LeaderboardSnapshot();
+                        s.Rows.AddRange(snapshot.Rows);
+                        s.Frozen = snapshot.Frozen;
+                    }
                 }
                 catch (Exception ex) when (ex is IOException || ex is JsonException)
                 {

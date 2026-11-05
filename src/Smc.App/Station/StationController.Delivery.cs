@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Newtonsoft.Json;
 using Smc.Core;
+using Smc.Core.Admin;
 using Smc.Core.Attempts;
 using Smc.Core.Delivery;
 using Smc.Core.Events;
@@ -100,6 +101,7 @@ namespace Smc.App.Station
             remoteRows = null;
             remoteEtag = null;
             remoteUnreachable = false;
+            remoteFrozen = false;
         }
 
         private async Task CheckHostAsync(ServerClient client)
@@ -133,12 +135,12 @@ namespace Smc.App.Station
             if (company.Length == 0) return "Please enter your company (or school).";
             if (!string.IsNullOrWhiteSpace(Event.ConsentText) && !consent) return "Please tick the box to continue.";
             const string AlreadyCompeted = "That email or cell number has already competed. One entry per person; please ask a staff member.";
-            if (Store.ContactUsed(key)) return AlreadyCompeted;
+            var hash = package!.ContactHash(key);
+            if (Store.ContactUsed(key, ContactPurge.HashPrefix + hash)) return AlreadyCompeted;
 
             // Reserve the person across stations (DESIGN.md 10). Unreachable: this station's records only (agreed 2026-11-05).
             var screen = window.Current;
             var attemptId = Guid.NewGuid().ToString("N");
-            var hash = package!.ContactHash(key);
             var reservation = await registrations.ReserveAsync(new Registration { ContactHash = hash, AttemptId = attemptId, StationId = station.StationId, Name = name, Company = company });
             if (!ReferenceEquals(window.Current, screen))
             {
@@ -183,7 +185,36 @@ namespace Smc.App.Station
             try { await video.ConfigureAwait(false); }
             catch (Exception) { /* logged by the video; the result still goes */ }
             await QueueDelivery(a).ConfigureAwait(false);
+            await SealAtRest(a).ConfigureAwait(false);
         }
+
+        // The rest of the attempt's files, now the video and package are made (DESIGN.md 8).
+        private Task SealAtRest(Attempt a)
+        {
+            var p = package;
+            if (p == null || !p.IsSealed) return Task.CompletedTask;
+            var folder = Store.FolderFor(a.AttemptId);
+            return Task.Run(() =>
+            {
+                try { Log.Info("Attempt " + a.AttemptId + ": " + AtRest.SealFolder(p, folder, a.AttemptId) + " file(s) sealed at rest"); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Error("Sealing attempt " + a.AttemptId + " at rest", ex); }
+            });
+        }
+
+        // ---------------------------------------------------------------- freeze (DESIGN.md 12)
+
+        private bool remoteFrozen;
+
+        /// <summary>Frozen here, or by the host's board, the shared folder's flag or the stick's snapshot.</summary>
+        private bool IsFrozen()
+        {
+            if (AdminState.Load(Store.Root).Frozen || remoteFrozen) return true;
+            if (DeliverySettings.Is(DeliveryConfig.Usb)) return UsbSync.Snapshot.Load(UsbSnapshotFolder).Frozen;
+            return false;
+        }
+
+        private string? ShareFrozenFlag =>
+            sharedInbox == null ? null : Path.Combine(Path.GetDirectoryName(sharedInbox.Folder)!, DeliveryPaths.FrozenFlagFile);
 
         private Task QueueDelivery(Attempt a)
         {
@@ -230,12 +261,13 @@ namespace Smc.App.Station
             {
                 var rows = remoteRows;
                 var unreachable = false;
+                var frozen = remoteFrozen;
                 if (hostClient != null)
                 {
                     try
                     {
                         var (fresh, tag) = await hostClient.LeaderboardAsync(remoteEtag);
-                        if (fresh != null) { rows = fresh; remoteEtag = tag; }
+                        if (fresh != null) { rows = fresh.Rows; frozen = fresh.Frozen; remoteEtag = tag; }
                     }
                     catch (Exception ex) when (!(ex is OutOfMemoryException))
                     {
@@ -246,14 +278,16 @@ namespace Smc.App.Station
                 {
                     var inbox = sharedInbox;
                     var share = DeliverySettings.SharedFolder;
-                    var read = await Task.Run(() => (Reachable: Directory.Exists(share), Records: inbox.Records()));
+                    var flag = ShareFrozenFlag!;
+                    var read = await Task.Run(() => (Reachable: Directory.Exists(share), Records: inbox.Records(), Frozen: File.Exists(flag)));
                     unreachable = !read.Reachable;
-                    if (read.Reachable) rows = Leaderboard.Rank(read.Records);
+                    if (read.Reachable) { rows = Leaderboard.Rank(read.Records); frozen = read.Frozen; }
                 }
-                var changed = unreachable != remoteUnreachable || JsonConvert.SerializeObject(rows) != JsonConvert.SerializeObject(remoteRows);
+                var changed = unreachable != remoteUnreachable || frozen != remoteFrozen || JsonConvert.SerializeObject(rows) != JsonConvert.SerializeObject(remoteRows);
                 if (unreachable && !remoteUnreachable) Log.Warn("Leaderboard source unreachable: showing the last one known plus this station's results");
                 remoteUnreachable = unreachable;
                 remoteRows = rows;
+                remoteFrozen = frozen;
                 if (!changed) return;
                 if (idleScreen != null && ReferenceEquals(window.Current, idleScreen)) ShowIdle();
                 else RefreshStaffStatus();
@@ -262,6 +296,33 @@ namespace Smc.App.Station
             {
                 refreshingBoard = false;
             }
+        }
+
+        // ---------------------------------------------------------------- admin panel (DESIGN.md 13)
+
+        private void OpenAdmin()
+        {
+            var ctx = new Smc.App.Admin.AdminContext(package!, Store, station.StationId)
+            {
+                Redeliver = a => _ = QueueDelivery(a),
+                Station = station,
+                AppFolder = AppFolder,
+                FreezeChanged = frozen =>
+                {
+                    var flag = ShareFrozenFlag;
+                    if (flag == null) return;
+                    try
+                    {
+                        if (frozen) DeliveryPaths.WriteAtomic(flag, new byte[0]);
+                        else if (File.Exists(flag)) File.Delete(flag);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Warn("Shared folder's freeze flag: " + ex.Message); }
+                },
+            };
+            new Smc.App.Admin.AdminWindow(ctx) { Owner = window }.ShowDialog();
+            if (ctx.SettingsChanged) SetUpDelivery();
+            if (ctx.SyncUsbRequested) _ = SyncUsbAsync();
+            else ShowIdle();
         }
 
         // ---------------------------------------------------------------- staff corner

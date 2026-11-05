@@ -53,6 +53,13 @@ namespace Smc.Core.Timing
             runningSince = null;
         }
 
+        /// <summary>Sets a stopped clock to a saved value, for resuming after a crash (DESIGN.md 15).</summary>
+        public void Restore(TimeSpan elapsed)
+        {
+            accumulated = elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed;
+            runningSince = null;
+        }
+
         /// <summary>Time left under a limit (never negative), or null when there is no limit.</summary>
         public TimeSpan? Remaining(int limitSec)
         {

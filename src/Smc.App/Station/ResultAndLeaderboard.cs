@@ -73,7 +73,7 @@ namespace Smc.App.Station
             return Ui.Page(col, 900);
         }
 
-        public static UIElement Idle(string eventName, IList<LeaderboardRow> rows, int stageCount, Action onStart)
+        public static UIElement Idle(string eventName, IList<LeaderboardRow> rows, int stageCount, Action onStart, bool frozen = false)
         {
             var start = Ui.Action("Start a new entry", onStart);
             start.FontSize = 24;
@@ -82,19 +82,32 @@ namespace Smc.App.Station
             head.Children.Add(Ui.Column(Ui.Title(eventName), Ui.Subtitle("Model it fast, model it right. Accuracy first, then time.")));
             Grid.SetColumn(start, 1);
             head.Children.Add(start);
-            return Frame(head, Board(rows, null, stageCount));
+            return Frame(head, frozen ? Frozen() : Board(rows, null, stageCount));
         }
 
-        public static UIElement Leaderboard(string eventName, IList<LeaderboardRow> rows, string? highlight, int stageCount, Action onBack)
+        public static UIElement Leaderboard(string eventName, IList<LeaderboardRow> rows, string? highlight, int stageCount, Action onBack, bool frozen = false)
         {
             var back = Ui.Action("Done", onBack, false);
             back.HorizontalAlignment = HorizontalAlignment.Right;
             var head = new Grid { Margin = new Thickness(32, 24, 32, 8), ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
-            head.Children.Add(Ui.Column(Ui.Title(eventName + " · Leaderboard"), Ui.Subtitle(rows.Count + " ranked " + (rows.Count == 1 ? "entry" : "entries"))));
+            head.Children.Add(Ui.Column(Ui.Title(eventName + " · Leaderboard"), Ui.Subtitle(frozen ? "" : rows.Count + " ranked " + (rows.Count == 1 ? "entry" : "entries"))));
             Grid.SetColumn(back, 1);
             head.Children.Add(back);
-            return Frame(head, Board(rows, highlight, stageCount));
+            return Frame(head, frozen ? Frozen() : Board(rows, highlight, stageCount));
         }
+
+        /// <summary>The leaderboard while staff keep it for the awards (DESIGN.md 12).</summary>
+        public static UIElement Frozen() => new TextBlock
+        {
+            Text = "Results revealed at the awards",
+            FontSize = 40,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Ui.Brush("TextBrush"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(32),
+        };
 
         private static UIElement Frame(UIElement head, UIElement board)
         {

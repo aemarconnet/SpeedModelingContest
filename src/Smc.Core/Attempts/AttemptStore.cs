@@ -90,16 +90,22 @@ namespace Smc.Core.Attempts
             return list;
         }
 
-        /// <summary>Once per person: any attempt not voided by an admin uses up the contact.</summary>
-        public bool ContactUsed(string contactKey) =>
-            LoadAll().Any(a => a.Status != AttemptStatus.Voided && string.Equals(a.Entrant.ContactKey, contactKey, StringComparison.Ordinal));
+        /// <summary>
+        /// Once per person: any attempt not voided by an admin uses up the contact, including one
+        /// whose contact was purged and only a hash remains (<paramref name="hashedKey"/>: "hash:...").
+        /// </summary>
+        public bool ContactUsed(string contactKey, string? hashedKey = null) =>
+            LoadAll().Any(a => a.Status != AttemptStatus.Voided
+                && (string.Equals(a.Entrant.ContactKey, contactKey, StringComparison.Ordinal)
+                    || (hashedKey != null && string.Equals(a.Entrant.ContactKey, hashedKey, StringComparison.Ordinal))));
 
         /// <summary>"Jane Doe - Expo Challenge Part 1.SLDPRT" (the v7 macro's "First Last - file" pattern).</summary>
-        public string SubmissionPath(string name, string eventName, string stageTitle, string extension = ".SLDPRT")
+        public string SubmissionPath(string name, string eventName, string stageTitle, string extension = ".SLDPRT", string? folder = null)
         {
+            var target = folder ?? SubmissionsFolder;
             var stem = Sanitize(name) + " - " + Sanitize(eventName + " " + stageTitle);
-            var path = Path.Combine(SubmissionsFolder, stem + extension);
-            for (var n = 2; File.Exists(path); n++) path = Path.Combine(SubmissionsFolder, stem + " (" + n + ")" + extension);
+            var path = Path.Combine(target, stem + extension);
+            for (var n = 2; File.Exists(path); n++) path = Path.Combine(target, stem + " (" + n + ")" + extension);
             return path;
         }
 
