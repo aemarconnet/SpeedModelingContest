@@ -7,6 +7,11 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Result delivery (DESIGN.md 10, 11): attempt packages and the station-to-host HTTP client. -->
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Smc.Core.Tests" />
   </ItemGroup>
 </Project>

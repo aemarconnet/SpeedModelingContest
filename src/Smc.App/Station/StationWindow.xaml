@@ -44,6 +44,10 @@
             </Border>
         </Grid>
 
+        <!-- Staff corner (DESIGN.md 15): results not yet delivered, host unreachable. Idle and leaderboard screens only. -->
+        <TextBlock x:Name="StaffStatus" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                   Margin="16,8" FontSize="14" Foreground="{StaticResource DangerBrush}" IsHitTestVisible="False" />
+
         <!-- Short notices, e.g. time warnings. -->
         <Border x:Name="Toast" Grid.Row="1" Visibility="Collapsed" Background="{StaticResource WarnBrush}" CornerRadius="6"
                 Padding="20,12" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Bottom" IsHitTestVisible="False">

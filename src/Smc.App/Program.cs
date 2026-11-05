@@ -8,7 +8,8 @@ namespace Smc.App
     internal static class Program
     {
         /// <summary>
-        /// No arguments: the contest station. "--diagnostics": the M0 diagnostics window.
+        /// No arguments: the contest station, or the host if station.json says role "host".
+        /// "host": the host (DESIGN.md 10-12). "--diagnostics": the M0 diagnostics window.
         /// "prepare [plainEventFolder]": the Prepare Event window. Anything else: a
         /// command-line verb (Cli).
         /// </summary>
@@ -18,9 +19,10 @@ namespace Smc.App
             var verb = args.Length > 0 ? args[0].ToLowerInvariant() : "";
             var diagnostics = verb == "--diagnostics";
             var prepare = verb == "prepare";
-            if (args.Length > 0 && !diagnostics && !prepare) return Cli.Run(args);
+            var host = verb == "host" || (verb.Length == 0 && IsHostPc());
+            if (args.Length > 0 && !diagnostics && !prepare && !host) return Cli.Run(args);
 
-            Log.Info("UI start (" + (diagnostics ? "diagnostics" : prepare ? "prepare event" : "station") + "), version " + AppInfo.Version);
+            Log.Info("UI start (" + (diagnostics ? "diagnostics" : prepare ? "prepare event" : host ? "host" : "station") + "), version " + AppInfo.Version);
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
                 Log.Error("Unhandled exception", e.ExceptionObject as Exception);
 
@@ -35,6 +37,13 @@ namespace Smc.App
             {
                 code = app.Run(new Prepare.PrepareEventWindow(args.Length > 1 ? System.IO.Path.GetFullPath(args[1]) : null));
             }
+            else if (host)
+            {
+                var window = new StationWindow();
+                var controller = new Host.HostController(window);
+                window.Loaded += async (s, e) => await controller.StartAsync();
+                code = app.Run(window);
+            }
             else
             {
                 var window = new StationWindow();
@@ -44,6 +53,18 @@ namespace Smc.App
             }
             Log.Info("UI message loop ended, Main returning " + code);
             return code;
+        }
+
+        private static bool IsHostPc()
+        {
+            try
+            {
+                return Smc.Core.Events.StationConfig.Load(AppDomain.CurrentDomain.BaseDirectory)?.IsHost == true;
+            }
+            catch (Exception)
+            {
+                return false; // the station reports a broken station.json itself
+            }
         }
     }
 }

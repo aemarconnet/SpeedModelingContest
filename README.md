@@ -14,9 +14,10 @@ and posted to a live tiered leaderboard.
 
 Milestones **M0** (toolchain and spikes), **M1** (grading engine),
 **M2** (the single-PC station with two-part events, time limit and
-integrity checks) and **M3** (sealed events, the Prepare Event tool and the
-staff password) are done. Next is M4: delivering results between PCs
-(shared folder, USB, HTTP host). See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
+integrity checks), **M3** (sealed events, the Prepare Event tool and the
+staff password) and **M4** (results between PCs by network host, shared
+folder or USB stick, and the host's audience leaderboard) are done. Next is
+M5: the admin panel. See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
 [docs/DESIGN.md](docs/DESIGN.md); section 16.3 lists the milestones.
 
 ## Build
@@ -45,7 +46,7 @@ keeps `events\`, `data\` (results), `logs\` and `station.json`.
 The first command builds a two-part sample event (keys made in SOLIDWORKS)
 and a `station.json`; the second runs the station. Staff keys:
 Ctrl+Shift+Q quit, Ctrl+Shift+X abort the current attempt,
-Ctrl+Shift+D diagnostics.
+Ctrl+Shift+D diagnostics, Ctrl+Shift+U sync with a USB stick.
 
 The sample is a *plain* event: its drawings and keys are ordinary files,
 fine for a rehearsal. For a real event, seal it:
@@ -78,11 +79,72 @@ real event's password here.
 Options: `-Configuration Debug`, `-SkipTests`,
 `-SolidWorksApiDir <folder with SolidWorks.Interop.sldworks.dll>`.
 
+## Several PCs
+
+Every station keeps its results first, then delivers them the way its
+`station.json` says (`"Delivery"`):
+
+| Mode | Results travel | "Once per person" across stations | The station's leaderboard |
+|---|---|---|---|
+| `local` (default) | stay on this PC | this PC's results | this PC's |
+| `server` | over the network to the host PC | asked of the host as each person registers | the host's, every 5 s |
+| `sharedFolder` | into a shared folder | a file per person in the share | read from the share; no host needed |
+| `usb` | on a stick staff carry (Ctrl+Shift+U) | the host's list from the last sync | the host's from the last sync, plus this PC's |
+
+A station (give each one its own `StationId`):
+
+```json
+{
+  "Role": "station",
+  "StationId": "S2",
+  "Event": "events\\expo-2026",
+  "Delivery": { "Mode": "server", "ServerUrl": "http://192.168.1.50:8765" }
+}
+```
+
+The host PC (no SOLIDWORKS needed):
+
+```json
+{
+  "Role": "host",
+  "StationId": "HOST",
+  "Event": "events\\expo-2026",
+  "Delivery": { "SharedFolder": "" },
+  "Host": { "HttpPort": 8765 }
+}
+```
+
+- **The host** starts with `SpeedModelingContest.exe` (or `... host`), unlocks
+  with the event password, and shows the combined leaderboard for the
+  audience: each new finisher is announced for 10 s, and a long board
+  scrolls slowly. Its status line gives the address for the stations'
+  `ServerUrl`, and the stations it has heard from.
+- **Firewall:** the first time the host runs, Windows asks whether to let
+  it on the network. Allow it on the venue's network. The app never
+  changes firewall settings itself.
+- **Shared folder:** set the same folder as the stations' `SharedFolder`
+  and the host's `Delivery.SharedFolder`; the host then takes results in
+  from it.
+- **USB:** at each station press Ctrl+Shift+U (event password): its results
+  go onto the stick, and the host's leaderboard comes back. At the host,
+  Ctrl+Shift+U takes the stick's results in and writes the leaderboard
+  back. Any removable drive works; the folder is `SMC\<event id>`.
+- **Sealed packages:** results of a sealed event travel encrypted with the
+  event's keys, so a package on a share or stick can't be opened or
+  changed.
+- **Offline:** if the host or share can't be reached, people can still
+  register (the station checks its own results). Their results wait in
+  `data\<event>\outbox\` and go when it is back; the staff corner of the
+  idle screen shows "Results not yet delivered: N". If someone competed at
+  two stations that couldn't check each other, the host holds the later
+  result for staff review.
+
 ## Run
 
 | Command | What it does |
 |---|---|
-| `SpeedModelingContest.exe` | The contest station for the event named in `station.json` |
+| `SpeedModelingContest.exe` | The contest station for the event named in `station.json`, or the host if it says `"Role": "host"` |
+| `SpeedModelingContest.exe host` | The host: takes in the stations' results (network, shared folder, USB) and shows the combined leaderboard |
 | `SpeedModelingContest.exe --diagnostics` | Diagnostics window: SolidWorks connect / smoke test, and the PDF drawing viewer |
 | `SpeedModelingContest.exe prepare [plainEventFolder]` | The Prepare Event window: seals drawings, keys and rules with an admin password into `events\<id>` |
 | `SpeedModelingContest.exe prepare-event <plainEventFolder> --password-file <file> [--out <eventsFolder>] [--id <id>] [--name <name>] [--replace] [--use]` | The same from the command line, from a plain event folder. The password is read from a file so it never shows in the process list |

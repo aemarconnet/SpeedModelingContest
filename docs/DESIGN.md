@@ -126,8 +126,12 @@ SpeedModelingContest\
                                       process\*.jpg shots, process.mp4 (5.4)
     submissions\                      "<Name> - <Event> Part 1.SLDPRT" copies,
                                       "<Name> - <Event> process video.mp4"
-    outbox\                           <attemptId>.zip waiting for delivery
-    registry.json                     known contact keys (dedupe cache)
+    outbox\                           <attemptId>.smcpkg waiting for delivery;
+                                      sent\ and rejected\ beside them (M4)
+    usb\                              USB mode: the host's registry.json and
+                                      leaderboard.json from the last sync
+    registry.json                     host: contact hashes reserved (M4)
+    incoming\                         host: packages being unpacked
   logs\
 ```
 
@@ -248,18 +252,20 @@ can't preview the drawing or open the key from the folder.
 
 ```json
 {
-  "role": "station",
-  "stationId": "S1",
-  "event": "events/2026-11-expo",
-  "delivery": { "mode": "server", "serverUrl": "http://192.168.1.50:8765",
-                "sharedFolder": null, "usbFolderName": "SMC" },
-  "layout": { "mode": "split", "drawingSide": "left", "drawingWidthPct": 40 },
-  "host": { "httpPort": 8765 }
+  "Role": "station",
+  "StationId": "S1",
+  "Event": "events\\2026-11-expo",
+  "DrawingWidthPct": 40,
+  "Delivery": { "Mode": "server", "ServerUrl": "http://192.168.1.50:8765",
+                "SharedFolder": "", "UsbFolderName": "SMC", "UsbPath": "" },
+  "Host": { "HttpPort": 8765, "ListenAddress": "" }
 }
 ```
 
-`delivery.mode` is one of `local | server | sharedFolder | usb`. All of
-these settings can be edited from the admin panel.
+`Delivery.Mode` is one of `local | server | sharedFolder | usb` (default
+`local`; a station.json from before M4 loads as `local`). `Role: host`
+makes the PC the host (section 10). `UsbPath` replaces looking for a
+removable drive (tests). The admin panel (M5) will edit these settings.
 
 ### 4.4 Instructions
 
@@ -779,6 +785,41 @@ cancels before Start, or the Ready screen times out, the reservation is
 released. Once Start is pressed, the reservation is permanent unless an
 admin releases it.
 
+**Built in M4 (2026-11-05).** Code in `Smc.Core\Delivery` and
+`StationController.Delivery.cs`; the host is `Smc.App\Host`.
+- **Packages** (`AttemptPackage`): a zip of `attempt.json`, the stage
+  parts, overlays, process shots and video (not `work.SLDPRT`), named
+  `<attemptId>.smcpkg`.
+  - File paths in the packed record are relative, and are re-rooted where
+    the package is unpacked.
+  - A sealed event's packages are encrypted with the event keys and bound
+    to `<eventId>/attempt/<attemptId>`: they can't be opened (Windows'
+    File > Open browses into plain zips), changed, or passed off as
+    another attempt. A plain event's packages are plain zips.
+- **Revisions:** `Attempt.Revision` goes up at every save on the
+  station. The host ingests by attempt ID and revision: new, the same
+  again (no change), newer (replaced), older (ignored), or rejected.
+- **Packing time:** a package is made once the attempt is final and its
+  process video is done; an aborted attempt is delivered too, so the host
+  knows the contact was used.
+- **Outbox** (`DeliveryService`): background thread, retries at 2 s
+  doubling to 60 s; delivered packages move to `outbox\sent\`, refused
+  ones to `outbox\rejected\`.
+- **Contact hashes:** `ContactKey.Hash` salted with the event's network
+  key, so a shared registry can't be reversed with a phone-number list.
+- **Registration across PCs** (agreed 2026-11-05): if the host or share
+  can't be reached, the station checks its own results only and lets the
+  person compete. At ingest the host holds every attempt but the earliest
+  started from one contact as `NeedsReview` (re-applied at every ingest,
+  so a newer revision can't clear it).
+- **Station leaderboards:** server mode merges the host's board with this
+  station's results not yet delivered; shared-folder mode ranks the
+  inbox's packages directly; USB mode merges the host's last
+  `leaderboard.json` with this station's results.
+- **USB:** a station's Ctrl+Shift+U copies every package it has made
+  (waiting or sent before, unless the stick already has that file), so a
+  lost stick costs nothing.
+
 ---
 
 ## 11. Host HTTP API [Design]
@@ -803,6 +844,21 @@ port is 8765; the host needs a one-time Windows Firewall allow.
 There is no timestamp, so station clock drift doesn't matter, and a
 replayed request is harmless because every write is idempotent.
 
+**Built in M4 (2026-11-05)** (`HostServer`, `HostApi`, `ServerClient`).
+- `/health` needs no signature; it names the event, so a station can warn
+  staff if it is pointed at another event's host.
+- `PUT` answers 201 (new), 200 (the same, newer or older revision: the
+  station can stop sending), or 422 (refused: changed or another event's
+  package). A bad signature gets 401, and the station keeps retrying, so
+  delivery resumes once the setting is fixed.
+- A plain event's network key is derived from its event ID: rehearsals
+  only, no secrecy.
+- `station.json` `Host.ListenAddress` can limit the host to `127.0.0.1`
+  (tests: no firewall prompt). Empty means every network.
+- Registration calls time out after 4 s, so a missing host never keeps a
+  participant waiting long; uploads allow 120 s. Bodies are capped at
+  200 MB, and `Expect: 100-continue` is answered.
+
 ---
 
 ## 12. Leaderboard view
@@ -819,6 +875,11 @@ replayed request is harmless because every write is idempotent.
   not their rank.
 - The same WPF control is used in all three places: the station's idle
   screen, the post-attempt view, and the host.
+- **Host screen (M4, agreed 2026-11-05):** a "Latest finisher" banner for
+  10 s when a new ranked result arrives (the row is highlighted too), and a
+  slow crawl (about 37 px/s) when the board is taller than the screen,
+  resting 6 s at the top and bottom. The pinned top 3 and freeze are left
+  for M5.
 
 ---
 
@@ -1258,6 +1319,34 @@ PropertyManager just before OK and then just after (5.4).
     client is the likely cause.
   - One earlier run's Submit click went unanswered. That wasn't
     reproduced either.
+
+**M4 status: done (2026-11-05).** Results between PCs by network host,
+shared folder and USB stick (sections 10-12, decisions agreed
+2026-11-05).
+- Unit tests: 143 pass. The 24 new ones cover packages (sealed and plain;
+  changed, swapped and foreign ones refused), ingest by revision,
+  duplicate contacts held for review, host and shared-folder
+  reservations (including a 12-way race), signatures, leaderboard merge,
+  backoff, the outbox, the USB round trip and the shared inbox.
+- An in-process HTTP test runs the real host server with the real
+  station client, bound to 127.0.0.1.
+- End to end on this PC, with three copies of the build (host, S1, S2), one
+  station at a time:
+
+| Scenario | Result |
+|---|---|
+| Network host | pass, 157 s. Jane on S1 reached the host within seconds, with the "Latest finisher" banner. S2's idle board showed her from the host, and her second registration on S2 was refused. With the host stopped, Pat and "Jane Again" (Jane's email) still competed on S2, and the staff corner showed "Results not yet delivered: 2" and "Host unreachable". When the host came back, both were delivered within 3 s, and "Jane Again" was held as NeedsReview, off the board. |
+| Shared folder | pass, 67 s. Packages on the share start with `SMCSEAL1`. S2's board showed S1's result with no host running, and the person was refused on S2. A host watching the share took both results in. |
+| USB (a folder standing in for the stick) | pass, 45 s. S1 Ctrl+Shift+U → host Ctrl+Shift+U → S2 Ctrl+Shift+U: S2's board then showed S1's result, and that person was refused on S2. |
+| Host big screen | 30 results: the board crawled from Tier 1 into Tier 2 within 14 s. |
+
+M4 observations:
+- The first unit-test run bound the test server to every network.
+  Windows asked whether to allow `testhost.net48.exe`, and the answer
+  created two inbound allow rules (Domain profile). The tests now bind to
+  127.0.0.1, and the e2e host uses `ListenAddress` 127.0.0.1. The app
+  leaves the rules alone; staff can remove them.
+- A real event's host PC needs the firewall prompt answered once (README).
 
 ---
 

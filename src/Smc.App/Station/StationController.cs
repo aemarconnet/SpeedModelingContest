@@ -20,10 +20,10 @@ namespace Smc.App.Station
 {
     /// <summary>
     /// The station state machine (DESIGN.md 5): Idle, Instructions, Registration,
-    /// Ready, Modeling, Grading, (next stage), Result, Leaderboard. Single PC,
-    /// local store; delivery to other PCs comes in M4.
+    /// Ready, Modeling, Grading, (next stage), Result, Leaderboard. Results are kept in the
+    /// local store and delivered to other PCs per station.json (StationController.Delivery.cs).
     /// </summary>
-    internal sealed class StationController
+    internal sealed partial class StationController
     {
         private static readonly string AppFolder = AppDomain.CurrentDomain.BaseDirectory;
         private const int LeaderboardSeconds = 30;
@@ -71,6 +71,7 @@ namespace Smc.App.Station
             this.window = window;
             tick.Tick += (s, e) => OnTick();
             idleReturn.Tick += (s, e) => ShowIdle();
+            boardRefresh.Tick += (s, e) => _ = RefreshBoardAsync();
             window.StaffKey += OnStaffKey;
             window.CanClose = CanClose;
             window.Closed += (s, e) => Shutdown();
@@ -165,6 +166,7 @@ namespace Smc.App.Station
                 if (problems.Count > 0)
                     Log.Warn("Key " + (i + 1) + " measures differently on this PC than when the event was prepared (" + secrets.PreparedWith + "): " + string.Join("; ", problems));
             }
+            SetUpDelivery();
             ShowIdle();
         }
 
@@ -181,24 +183,19 @@ namespace Smc.App.Station
         {
             idleReturn.Stop();
             pending = null;
+            ReleaseReservation(); // back to idle before Start: the person may register again
             WindowDocking.FillScreen(window);
-            window.Show(ResultScreens.Idle(Event.Name, Rank(), Event.Stages.Count, ShowInstructions));
+            idleScreen = ResultScreens.Idle(Event.Name, Rank(), Event.Stages.Count, ShowInstructions);
+            ShowBoardScreen(idleScreen);
         }
 
         private void ShowInstructions() =>
             window.Show(Screens.Instructions(Event.Name, Event.InstructionsText(AppFolder), ShowRegistration, ShowIdle));
 
-        private void ShowRegistration() => window.Show(Screens.Registration(Event.ConsentText, Register, ShowIdle));
+        private void ShowRegistration() => window.Show(Screens.Registration(Event.ConsentText, RegisterAsync, ShowIdle));
 
-        private string? Register(string name, string contact, string company, bool consent)
+        private void ShowReady(string name)
         {
-            if (name.Length < 2) return "Please enter your name.";
-            if (!ContactKey.TryNormalize(contact, out var key, out var contactError)) return contactError;
-            if (company.Length == 0) return "Please enter your company (or school).";
-            if (!string.IsNullOrWhiteSpace(Event.ConsentText) && !consent) return "Please tick the box to continue.";
-            if (Store.ContactUsed(key)) return "That email or cell number has already competed. One entry per person; please ask a staff member.";
-
-            pending = new Entrant { Name = name, Contact = contact, ContactKey = key, Company = company, Consent = consent };
             var parts = Event.Stages.Count == 1 ? "one part" : Event.Stages.Count + " parts (the next unlocks when you pass the one before)";
             var limit = Event.TimeLimitSec > 0 ? " Time limit: " + ContestClock.Format(Event.TimeLimitSec * 1000L).Replace(".0", "") + "; at zero your model is submitted as it is." : "";
             var material = Event.Stages[0].MaterialHint.Length > 0 ? " Apply the material named on the drawing (" + Event.Stages[0].MaterialHint + "): mass is graded." : " Apply the material named on the drawing: mass is graded.";
@@ -207,8 +204,7 @@ namespace Smc.App.Station
                   "but your clock starts the moment you use SolidWorks."
                 : "";
             window.Show(Screens.Ready(name, "You will model " + parts + "." + brainstorm + limit + material + " You get one submit per part.",
-                () => _ = BeginAttemptAsync(), ShowIdle));
-            return null;
+                () => _ = BeginAttemptAsync(), CancelRegistration));
         }
 
         private async Task BeginAttemptAsync()
@@ -219,6 +215,7 @@ namespace Smc.App.Station
             {
                 attempt = new Attempt
                 {
+                    AttemptId = pendingAttemptId ?? Guid.NewGuid().ToString("N"), // the ID the contact was reserved under
                     EventId = Event.EventId,
                     StationId = station.StationId,
                     Entrant = pending,
@@ -226,6 +223,8 @@ namespace Smc.App.Station
                     StartedUtc = DateTime.UtcNow,
                 };
                 pending = null;
+                pendingAttemptId = null; // Start pressed: the reservation is permanent (DESIGN.md 10)
+                reservedHash = null;
                 Store.Save(attempt);
                 var work = Path.Combine(Store.FolderFor(attempt.AttemptId), "work.SLDPRT");
                 await sw.StartPartAsync(Event.TemplatePath, attempt.AttemptId, work);
@@ -633,7 +632,7 @@ namespace Smc.App.Station
             var recorded = recorder != null;
             recorder = null;
             ShowResult(a);
-            if (recorded) videoTask = MakeVideoAsync(a);
+            videoTask = DeliverWhenReadyAsync(a, recorded ? MakeVideoAsync(a) : Task.CompletedTask);
         }
 
         // The process video (DESIGN.md 5.4), made in the background after the result is shown.
@@ -693,12 +692,10 @@ namespace Smc.App.Station
 
         private void ShowLeaderboard(string? highlight)
         {
-            window.Show(ResultScreens.Leaderboard(Event.Name, Rank(), highlight, Event.Stages.Count, ShowIdle));
+            ShowBoardScreen(ResultScreens.Leaderboard(Event.Name, Rank(), highlight, Event.Stages.Count, ShowIdle));
             idleReturn.Stop();
             idleReturn.Start();
         }
-
-        private List<LeaderboardRow> Rank() => Leaderboard.Rank(Store.LoadAll());
 
         private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
 
@@ -724,6 +721,14 @@ namespace Smc.App.Station
                 case Key.D:
                     if (await StaffAsync("Open diagnostics", "Open diagnostics")) new MainWindow().Show();
                     break;
+                case Key.U:
+                    if (attempt != null || submitting)
+                    {
+                        window.ShowToast("Sync with the USB stick between attempts.");
+                        return;
+                    }
+                    if (await StaffAsync("Sync results with a USB stick", "Sync") && attempt == null) await SyncUsbAsync();
+                    break;
                 case Key.X:
                     if (attempt == null || submitting) return;
                     if (!await window.ConfirmAsync("Abort this attempt?", "Staff only. The attempt is recorded as aborted and the part is closed without grading.", "Abort attempt", "Keep going")) return;
@@ -735,6 +740,7 @@ namespace Smc.App.Station
                     attempt.FinishedUtc = DateTime.UtcNow;
                     attempt.AdminNotes.Add("Aborted by staff at " + DateTime.Now.ToString("g", CultureInfo.CurrentCulture));
                     Store.Save(attempt);
+                    _ = QueueDelivery(attempt); // the host learns the contact was used (DESIGN.md 10)
                     attempt = null;
                     modeling = null;
                     recorder = null; // shots stay in the attempt folder; no video for an aborted attempt
@@ -774,6 +780,7 @@ namespace Smc.App.Station
             idleReturn.Stop();
             // A process video still being made: let it finish (it doesn't need this thread).
             if (!videoTask.IsCompleted && !videoTask.Wait(TimeSpan.FromSeconds(60))) Log.Warn("Closed before the process video was finished");
+            TearDownDelivery(); // undelivered results stay in the outbox for the next start
             try { sw.ExitIfLaunchedAsync().Wait(TimeSpan.FromSeconds(70)); } catch (Exception ex) { Log.Warn("Closing SolidWorks: " + ex.Message); }
             sw.Dispose();
             Log.Info("Station closed");

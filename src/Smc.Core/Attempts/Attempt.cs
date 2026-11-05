@@ -123,6 +123,13 @@ namespace Smc.Core.Attempts
     public sealed class Attempt
     {
         public int Schema { get; set; } = 1;
+
+        /// <summary>
+        /// Goes up each time the station saves the record. Delivery (DESIGN.md 10) uses it so a
+        /// re-sent attempt replaces an older copy at the host, never the reverse.
+        /// </summary>
+        public int Revision { get; set; }
+
         public string AttemptId { get; set; } = Guid.NewGuid().ToString("N");
         public string EventId { get; set; } = "";
         public string StationId { get; set; } = "";

@@ -27,15 +27,26 @@ namespace Smc.App.Station
             };
         }
 
-        /// <summary>Staff shortcuts: Ctrl+Shift+Q quit, Ctrl+Shift+X abort attempt, Ctrl+Shift+D diagnostics.</summary>
+        /// <summary>Staff shortcuts: Ctrl+Shift+Q quit, Ctrl+Shift+X abort attempt, Ctrl+Shift+D diagnostics, Ctrl+Shift+U USB sync.</summary>
         public event Action<Key>? StaffKey;
 
         /// <summary>Asked before the window closes; return false to keep it open.</summary>
         public Func<bool>? CanClose { get; set; }
 
+        /// <summary>The screen showing now.</summary>
+        public object? Current => Host.Content;
+
+        /// <summary>A small red line in the corner for staff; null hides it. Every new screen hides it.</summary>
+        public void SetStaffStatus(string? text)
+        {
+            StaffStatus.Text = text ?? "";
+            StaffStatus.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         public void Show(UIElement screen)
         {
             Host.Content = screen;
+            SetStaffStatus(null);
             if (screen is FrameworkElement fe) fe.Loaded += (s, e) => fe.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
             QueueSnapshot("screen");
         }
@@ -213,7 +224,7 @@ namespace Smc.App.Station
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
             if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) &&
-                (e.Key == Key.Q || e.Key == Key.X || e.Key == Key.D))
+                (e.Key == Key.Q || e.Key == Key.X || e.Key == Key.D || e.Key == Key.U))
             {
                 e.Handled = true;
                 StaffKey?.Invoke(e.Key);

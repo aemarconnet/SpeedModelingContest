@@ -41,8 +41,11 @@ namespace Smc.App.Station
             return Ui.Page(col, 900);
         }
 
-        /// <summary>Name, email or cell, company, optional consent. validate returns an error message or null.</summary>
-        public static UIElement Registration(string? consentText, Func<string, string, string, bool, string?> validate, Action onCancel)
+        /// <summary>
+        /// Name, email or cell, company, optional consent. validate returns an error message or null;
+        /// it may ask the host whether the person already competed (DESIGN.md 10), so it is async.
+        /// </summary>
+        public static UIElement Registration(string? consentText, Func<string, string, string, bool, Task<string?>> validate, Action onCancel)
         {
             var col = Ui.Column(Ui.Title("Your details"), Ui.Subtitle("Shown on the leaderboard: your name and company. Your email or cell is only used to contact winners."));
             var name = Ui.Field(col, "Name");
@@ -57,12 +60,27 @@ namespace Smc.App.Station
             var error = new TextBlock { Foreground = Ui.Brush("DangerBrush"), FontSize = 17, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
             col.Children.Add(error);
 
-            void Submit()
+            var checking = false;
+            Button? go = null;
+            async void Submit()
             {
-                var problem = validate(name.Text.Trim(), contact.Text.Trim(), company.Text.Trim(), consent?.IsChecked == true);
-                error.Text = problem ?? "";
+                if (checking) return;
+                checking = true;
+                go!.IsEnabled = false;
+                error.Text = "";
+                try
+                {
+                    var problem = await validate(name.Text.Trim(), contact.Text.Trim(), company.Text.Trim(), consent?.IsChecked == true);
+                    error.Text = problem ?? "";
+                }
+                finally
+                {
+                    checking = false;
+                    go.IsEnabled = true;
+                }
             }
-            col.Children.Add(Ui.Row(20, Ui.Action("Continue", Submit), Ui.Action("Cancel", onCancel, false)));
+            go = Ui.Action("Continue", Submit);
+            col.Children.Add(Ui.Row(20, go, Ui.Action("Cancel", onCancel, false)));
             col.KeyDown += (s, e) =>
             {
                 if (e.Key == Key.Enter) { e.Handled = true; Submit(); }

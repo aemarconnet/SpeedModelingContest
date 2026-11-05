@@ -28,9 +28,14 @@ namespace Smc.Core.Attempts
             Directory.CreateDirectory(SubmissionsFolder);
         }
 
+        public const string RecordFileName = "attempt.json";
+
         public string Root { get; }
         public string AttemptsFolder => Path.Combine(Root, "attempts");
         public string SubmissionsFolder => Path.Combine(Root, "submissions");
+
+        /// <summary>Attempt packages waiting for delivery (DESIGN.md 10); sent ones move to outbox\sent.</summary>
+        public string OutboxFolder => Path.Combine(Root, "outbox");
 
         public string FolderFor(string attemptId)
         {
@@ -39,23 +44,42 @@ namespace Smc.Core.Attempts
             return dir;
         }
 
-        public void Save(Attempt attempt)
+        /// <summary>Saves the record as a new revision (the station's own changes).</summary>
+        public void Save(Attempt attempt) => Save(attempt, newRevision: true);
+
+        /// <summary>
+        /// Saves the record. <paramref name="newRevision"/> is false for the host's copy of a
+        /// delivered attempt, which keeps the station's revision.
+        /// </summary>
+        public void Save(Attempt attempt, bool newRevision)
         {
-            var path = Path.Combine(FolderFor(attempt.AttemptId), "attempt.json");
+            if (newRevision) attempt.Revision++;
+            var path = Path.Combine(FolderFor(attempt.AttemptId), RecordFileName);
             var temp = path + ".tmp";
-            File.WriteAllText(temp, JsonConvert.SerializeObject(attempt, Json));
+            File.WriteAllText(temp, ToJson(attempt));
             if (File.Exists(path)) File.Replace(temp, path, null);
             else File.Move(temp, path);
         }
 
+        /// <summary>One attempt's record, or null if this store doesn't have it.</summary>
+        public Attempt? Load(string attemptId)
+        {
+            var path = Path.Combine(AttemptsFolder, attemptId, RecordFileName);
+            return File.Exists(path) ? FromJson(File.ReadAllText(path)) : null;
+        }
+
+        public static string ToJson(Attempt attempt) => JsonConvert.SerializeObject(attempt, Json);
+
+        public static Attempt? FromJson(string json) => JsonConvert.DeserializeObject<Attempt>(json, Json);
+
         public List<Attempt> LoadAll()
         {
             var list = new List<Attempt>();
-            foreach (var file in Directory.EnumerateFiles(AttemptsFolder, "attempt.json", SearchOption.AllDirectories))
+            foreach (var file in Directory.EnumerateFiles(AttemptsFolder, RecordFileName, SearchOption.AllDirectories))
             {
                 try
                 {
-                    var a = JsonConvert.DeserializeObject<Attempt>(File.ReadAllText(file), Json);
+                    var a = FromJson(File.ReadAllText(file));
                     if (a != null) list.Add(a);
                 }
                 catch (Exception ex)

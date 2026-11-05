@@ -120,6 +120,47 @@ namespace Smc.Core.Events
         /// <summary>For staff actions on an unlocked station (quit, abort): is this the event's password?</summary>
         public bool CheckPassword(string password) => !IsSealed || Derive(password).Matches(Config.AdminPasswordCheck);
 
+        /// <summary>
+        /// Signs station-to-host requests (DESIGN.md 11) and salts shared contact hashes
+        /// (DESIGN.md 10): the sealed event's secret network key. A plain event (a rehearsal) has
+        /// none, so one is derived from its ID: anyone can compute it, which is fine for a rehearsal.
+        /// </summary>
+        public byte[] NetworkKey
+        {
+            get
+            {
+                RequireUnlocked();
+                if (IsSealed) return Convert.FromBase64String(Secrets!.NetworkKey);
+                using (var sha = SHA256.Create())
+                    return sha.ComputeHash(Encoding.UTF8.GetBytes("smc plain network key\n" + Config.EventId));
+            }
+        }
+
+        /// <summary>A contact key's hash as shared registries hold it, never the contact itself.</summary>
+        public string ContactHash(string contactKey) => ContactKey.Hash(contactKey, Convert.ToBase64String(NetworkKey));
+
+        /// <summary>
+        /// Encrypts a delivery package (DESIGN.md 10) with the event keys, bound to
+        /// <paramref name="label"/>. A plain event's packages stay as they are.
+        /// </summary>
+        public byte[] SealBytes(string label, byte[] plain)
+        {
+            RequireUnlocked();
+            return IsSealed ? Seal.Close(keys!, label, plain) : plain;
+        }
+
+        /// <summary>Opens what <see cref="SealBytes"/> made. <see cref="SealException"/> if it was changed or isn't this event's.</summary>
+        public byte[] OpenBytes(string label, byte[] data)
+        {
+            RequireUnlocked();
+            return IsSealed ? Seal.Open(keys!, label, data) : data;
+        }
+
+        private void RequireUnlocked()
+        {
+            if (!IsUnlocked) throw new InvalidOperationException("The event is sealed; unlock it with the admin password first.");
+        }
+
         /// <summary>Part <paramref name="stage"/>'s drawing (PDF bytes), decrypted to memory.</summary>
         public byte[] ReadDrawing(int stage) => Read("drawing", stage, Config.Stages[stage].Drawing);
 
