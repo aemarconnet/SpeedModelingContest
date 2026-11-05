@@ -263,7 +263,26 @@ namespace Smc.SolidWorks
             openSketch = SketchName(doc.GetActiveSketch2());
             pollWarnings = 0;
             knownDocuments.Clear();
-            try { knownDocuments.UnionWith(OpenDocumentPaths(app)); }
+            try
+            {
+                // Documents already open aren't the participant's doing. The attempt part itself is
+                // open, so a list without it is incomplete (a busy SolidWorks): look again, or a
+                // document missed here would later count as opened during the attempt.
+                for (var i = 0; ; i++)
+                {
+                    var open = OpenDocumentPaths(app).ToList();
+                    knownDocuments.UnionWith(open);
+                    var complete = attemptWorkPath == null || open.Contains(attemptWorkPath, StringComparer.OrdinalIgnoreCase);
+                    if (complete || i == 4)
+                    {
+                        var others = open.Where(p => !string.Equals(p, attemptWorkPath, StringComparison.OrdinalIgnoreCase)).ToList();
+                        if (!complete) Log.Warn("SolidWorks' list of open documents doesn't include the attempt part; integrity flags for opened documents may be wrong");
+                        if (others.Count > 0) Log.Info("Already open at the part's start (not flagged): " + string.Join("; ", others));
+                        break;
+                    }
+                    System.Threading.Thread.Sleep(200);
+                }
+            }
             catch (Exception ex) { Log.Warn("Listing open documents: " + ex.Message); }
         }
 
@@ -421,6 +440,8 @@ namespace Smc.SolidWorks
                     var otherTitle = other.GetTitle();
                     System.Threading.Thread.Sleep(2500); // a look around
                     c.App.CloseDoc(otherTitle);
+                    if (c.App.GetOpenDocumentByName(openPath) != null)
+                        throw new GradingException("peek: " + otherTitle + " is still open after CloseDoc.");
                     return otherTitle;
                 case "part1":
                 case "wrong":

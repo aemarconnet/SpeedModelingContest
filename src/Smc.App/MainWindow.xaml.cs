@@ -18,6 +18,7 @@ namespace Smc.App
         public MainWindow()
         {
             InitializeComponent();
+            ContentRendered += (s, e) => Station.WindowDocking.FitToWorkArea(this);
             FooterText.Text = "Speed Modeling Contest " + AppInfo.Version + "  -  M0 diagnostics build";
 
             // Test hook: SMC_AUTOTEST=pdf opens the sample, then closes the window after 2 s;

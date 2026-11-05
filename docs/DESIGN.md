@@ -348,7 +348,11 @@ product's branding or look.
 - `split` (single monitor): the app fills the left 40 %, and SolidWorks'
   main frame is moved into the remaining 60 % with Win32 `SetWindowPos`
   on `ISldWorks.Frame().GetHWnd()`. The clock and Submit button are
-  never covered.
+  never covered. A maximized frame won't move, and restoring a frame
+  that was minimized for the brainstorm brings back the state it had
+  before (maximized, if staff left it so). The app therefore restores
+  until the frame is neither minimized nor maximized, then moves it
+  (found end to end on 2026-11-05, see 16.3).
 - `dual`: the app goes full-screen on monitor 2 and SolidWorks is
   maximized on monitor 1.
 
@@ -1070,7 +1074,8 @@ M2 observations:
   - John got Boss-Extrude1 (modeled during the brainstorm) and Submitted.
   - Both videos were copied to submissions.
   - The `screen` source (CopyFromScreen of the SolidWorks window) needs
-    an unlocked desktop and is not yet verified live.
+    an unlocked desktop. It was verified live on 2026-11-05 (see the M3
+    retest below): every shot used `screen`.
 
 **M3 status: done (2026-11-04).**
 - Sealed event package (4.2), Prepare Event window and CLI (13), the
@@ -1128,6 +1133,67 @@ M3 observations:
   - Add a staff "export submissions" action that writes the plain
     `<Name> - <Event> Part N.SLDPRT` files for the macro after the
     event.
+
+**M3 retest with the PC unlocked (2026-11-05).**
+- A fresh clone of the M3 commit builds with 0 warnings and passes the 111
+  unit tests. `test-grading --rebuild` grades the key and all 13 variants
+  as expected (115 s).
+- The end-to-end scripts now also maximize SolidWorks before the station
+  starts (as staff may leave it). On every modeling screen they check that
+  SolidWorks sits beside the panel, not over it. They also save real
+  screen captures of what the participant sees.
+
+| Scenario (final build) | Result |
+|---|---|
+| Main, sealed event | pass, 89 s; every process shot is `screen` (5.4 verified live) |
+| Timed, sealed 40 s copy | pass, 78 s; time ran out at 40.1 s, part reopened, Tier 3 |
+| Tamper | pass, 5 s |
+| Prepare Event window, driven through its GUI | pass, 11 s (see below) |
+| Unlock the GUI-prepared event, quit with the password | pass, 8 s |
+| M2 plain event (rehearsal, no password) | pass, 57 s |
+
+The Prepare Event window test:
+- loads the plain sample, and keeps the loaded ID when the event is
+  renamed; once the ID is cleared, the ID follows the name;
+- refuses mismatched passwords, a short password, and an existing ID
+  without Replace;
+- seals `sample-gui` with both keys self-tested; the folder holds only
+  sealed files; the typed time limit is saved; the password isn't in
+  `event.json`; `station.json` is updated.
+
+Found and fixed:
+1. **SolidWorks covered the station panel** (drawing, clock and Submit)
+   on the first attempt after the station started, when SolidWorks had
+   been maximized. Restoring a frame that was minimized for the brainstorm
+   brings it back maximized, and a maximized frame won't move. The station
+   now restores until the frame is normal (5.2). The new check failed on
+   the old build and passes on the fixed one.
+2. **A false "opened another document" hard flag.** Tim was flagged for
+   Jane's submitted part, which the test robot's `peek` had opened in the
+   previous run and left open. The station's start-of-part list of open
+   documents didn't include it. The root cause wasn't pinned down.
+   Changes:
+   - The robot now verifies that its close worked.
+   - The station checks that its list includes the attempt part itself,
+     looks again if not, and logs a warning if it never does.
+   - The station logs the documents already open at the part's start,
+     which aren't flagged.
+   - A new `open-docs` CLI verb lists what SolidWorks has open.
+
+   The false flag didn't recur in five later runs.
+3. **The Prepare Event and diagnostics windows opened with their title
+   bar off-screen** on a monitor that sits above the main one and uses
+   different scaling. WPF's CenterScreen misplaces windows across mixed
+   DPI. Both windows now fit themselves to their monitor's work area
+   after the first render. Measured afterwards: fully inside.
+
+Observations:
+- A station started from a background script just after SolidWorks was
+  maximized opens behind SolidWorks (Windows foreground rules). A station
+  started by double-click opens in front, and every later screen brings
+  itself forward. Not changed.
+- SolidWorks' Recent Folders list on the dev PC now holds about 24
+  contest test folders. This is the known gap in section 8.
 
 ---
 

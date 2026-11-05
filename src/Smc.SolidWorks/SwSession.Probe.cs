@@ -78,6 +78,20 @@ namespace Smc.SolidWorks
             return lines;
         });
 
+        /// <summary>
+        /// The documents SolidWorks has open, as the station's integrity check sees them
+        /// (the `open-docs` CLI verb): one line each with visibility and path. Read-only.
+        /// </summary>
+        public Task<List<string>> OpenDocumentsAsync() => worker.Run(() =>
+        {
+            var app = Connect(allowLaunch: false).App;
+            var lines = new List<string>();
+            if (app.GetDocuments() is object[] docs)
+                foreach (var d in docs.OfType<ModelDoc2>())
+                    lines.Add((d.Visible ? "visible" : "hidden ") + "  " + d.GetTitle() + "  |  " + (d.GetPathName() is string p && p.Length > 0 ? p : "(not saved)"));
+            return lines;
+        });
+
         /// <summary>SolidWorks' Recent Documents list, newest first (the `recent-files` CLI verb).</summary>
         public Task<List<string>> RecentFilesAsync() => worker.Run(() => Recent(Connect(allowLaunch: false).App));
 

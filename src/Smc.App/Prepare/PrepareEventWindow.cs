@@ -115,7 +115,11 @@ namespace Smc.App.Prepare
             form = col;
             target.Text = "Writes " + EventPreparer.DefaultEventsFolder + "\\<event ID>";
             if (plainEventFolder != null) Load(plainEventFolder);
-            ContentRendered += (s, e) => Snapshot("prepare-01-opened.png");
+            ContentRendered += (s, e) =>
+            {
+                WindowDocking.FitToWorkArea(this); // the title bar must be reachable on any monitor
+                Snapshot("prepare-01-opened.png");
+            };
         }
 
         private readonly StackPanel form;

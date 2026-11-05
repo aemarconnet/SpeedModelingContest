@@ -76,6 +76,7 @@ Options: `-Configuration Debug`, `-SkipTests`,
 | `SpeedModelingContest.exe robot part1\|part2\|wrong\|close\|peek --doc <work.SLDPRT> [--open <file>]` | Test hook: models a sample answer into that open part as a participant would, closes it, or opens another file (peek) |
 | `SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--password-file <file>] [--out v.mp4]` | Rebuilds an attempt's process video (MP4) from the shots the station took as the participant modeled; a sealed event's drawings need the password |
 | `SpeedModelingContest.exe recent-files` / `probe-recent [folder]` | Support: SOLIDWORKS' Recent Documents list, and which ways of saving and opening parts add to it |
+| `SpeedModelingContest.exe open-docs` | Support: the documents open in SOLIDWORKS (visible or hidden, with paths), as the "other documents opened" check sees them |
 | `SpeedModelingContest.exe spike-sw [--keep-open] [--out r.json]` | Connects to SOLIDWORKS (starting it if needed), runs the smoke test, and closes it again if this run started it |
 | `SpeedModelingContest.exe spike-pdf <drawing.pdf> <outDir> [--width 1600] [--out r.json]` | Renders every sheet to PNG with the viewer's renderer |
 | `SpeedModelingContest.exe grade --key k.SLDPRT --part p.SLDPRT [--overlay-dir d] [--out r.json]` | Grades one part against a key: tier, mass/volume error, 3D shape overlap, integrity notes; optionally writes the colour-coded difference part and a PNG |

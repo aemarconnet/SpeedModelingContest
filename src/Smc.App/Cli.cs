@@ -54,6 +54,10 @@ namespace Smc.App
                         using (var session = new SwSession())
                             foreach (var f in session.RecentFilesAsync().GetAwaiter().GetResult()) Console.WriteLine(f);
                         return 0;
+                    case "open-docs":
+                        using (var session = new SwSession())
+                            foreach (var d in session.OpenDocumentsAsync().GetAwaiter().GetResult()) Console.WriteLine(d);
+                        return 0;
                     case "prepare-event":
                         return PrepareEvent(args);
                     default:
@@ -79,6 +83,7 @@ namespace Smc.App
             Console.WriteLine("  SpeedModelingContest.exe make-sample-event [eventsFolder] [--keep-open]");
             Console.WriteLine("  SpeedModelingContest.exe robot part1|part2|wrong|close|peek --doc <work.SLDPRT> [--open <file>]   (test hook: models into, or closes, that open part; peek opens another file)");
             Console.WriteLine("  SpeedModelingContest.exe recent-files                (SolidWorks' Recent Documents list)");
+            Console.WriteLine("  SpeedModelingContest.exe open-docs                   (documents open in SolidWorks, as the integrity check sees them)");
             Console.WriteLine("  SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--password-file <file>] [--out video.mp4]   (rebuilds the process video from its shots)");
             Console.WriteLine("  SpeedModelingContest.exe prepare-event <plainEventFolder> --password-file <file> [--out <eventsFolder>] [--id <eventId>] [--name <name>] [--replace] [--use]");
             Console.WriteLine("                                                    (seals a plain event: drawings, keys and rules, DESIGN.md 13)");
