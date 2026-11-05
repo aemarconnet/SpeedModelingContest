@@ -61,6 +61,19 @@ keys and rules encrypted. Copy that folder to every station. Each station
 asks for the password once when it starts, and again to quit, abort or open
 diagnostics.
 
+**Sealed sample events on the dev PC.** The end-to-end tests seal copies of
+the sample into `dist\m3\events`:
+- `sample-sealed`, which `dist\m3\station.json` runs;
+- `sample-timed`, with a 40 s limit;
+- `sample-gui`, made through the Prepare Event window;
+- `sample-tampered`, which must refuse to unlock.
+
+Their admin password is `Rehearsal-a5a489ea14`. To try the Unlock screen,
+run `.\dist\m3\SpeedModelingContest.exe`. The `dist` folder isn't in git,
+so these events exist only on the dev PC. The password is for these
+synthetic samples only: never reuse it for a real event, and don't write a
+real event's password here.
+
 Options: `-Configuration Debug`, `-SkipTests`,
 `-SolidWorksApiDir <folder with SolidWorks.Interop.sldworks.dll>`.
 
