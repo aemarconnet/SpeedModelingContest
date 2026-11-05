@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Newtonsoft.Json;
 using Smc.App.Drawings;
@@ -41,6 +42,12 @@ namespace Smc.App
                         return Grade(args);
                     case "test-grading":
                         return TestGrading(args);
+                    case "make-sample-event":
+                        return MakeSampleEvent(args);
+                    case "robot":
+                        return Robot(args);
+                    case "make-video":
+                        return MakeVideo(args);
                     default:
                         Usage();
                         return 2;
@@ -61,6 +68,112 @@ namespace Smc.App
             Console.WriteLine("  SpeedModelingContest.exe spike-pdf <drawing.pdf> <outputFolder> [--width 1600] [--out report.json]");
             Console.WriteLine("  SpeedModelingContest.exe grade --key <key.SLDPRT> --part <part.SLDPRT> [--overlay-dir <folder>] [--no-overlay] [--out report.json] [--keep-open]");
             Console.WriteLine("  SpeedModelingContest.exe test-grading <fixturesFolder> [--rebuild] [--no-overlay-files] [--out report.json] [--keep-open]");
+            Console.WriteLine("  SpeedModelingContest.exe make-sample-event [eventsFolder] [--keep-open]");
+            Console.WriteLine("  SpeedModelingContest.exe robot part1|part2|wrong|close --doc <work.SLDPRT>   (test hook: models into, or closes, that open part)");
+            Console.WriteLine("  SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--out video.mp4]   (rebuilds the process video from its shots)");
+            Console.WriteLine("  SpeedModelingContest.exe --diagnostics               (M0 diagnostics window)");
+        }
+
+        // Rebuilds an attempt's process video from the shots in its folder (DESIGN.md 5.4).
+        // The event (for part titles and drawings) is --event, else the one in station.json.
+        private static int MakeVideo(string[] args)
+        {
+            if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal))
+            {
+                Usage();
+                return 2;
+            }
+            var folder = Path.GetFullPath(args[1]);
+            var id = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar));
+            var store = new Smc.Core.Attempts.AttemptStore(Path.GetFullPath(Path.Combine(folder, "..", "..")));
+            var attempt = store.LoadAll().FirstOrDefault(a => a.AttemptId == id)
+                ?? throw new FileNotFoundException("No attempt.json for attempt " + id + " in " + folder + ".");
+
+            Smc.Core.Events.EventConfig? ev = null;
+            var eventFolder = Option(args, "--event") ?? Smc.Core.Events.StationConfig.Load(AppFolder)?.EventFolder(AppFolder);
+            if (eventFolder != null)
+            {
+                ev = Smc.Core.Events.EventConfig.Load(eventFolder);
+                if (ev.EventId != attempt.EventId)
+                {
+                    Console.WriteLine("Event " + ev.EventId + " isn't this attempt's (" + attempt.EventId + "): no part titles or drawings.");
+                    ev = null;
+                }
+            }
+
+            var output = Path.GetFullPath(Option(args, "--out") ?? Path.Combine(folder, Video.ProcessVideo.FileName));
+            var input = Video.ProcessVideo.Describe(attempt, ev);
+            var watch = Stopwatch.StartNew();
+            Video.ProcessVideo.MakeAsync(input, folder, output).GetAwaiter().GetResult();
+            Console.WriteLine("Process video: {0} ({1} shots, {2:N0} bytes, {3} ms)", output,
+                input.Parts.Sum(p => p.Shots.Count), new FileInfo(output).Length, watch.ElapsedMilliseconds);
+            return 0;
+        }
+
+        private static readonly string AppFolder = AppDomain.CurrentDomain.BaseDirectory;
+
+        // A ready-to-run two-part event from the sample drawings, with keys built through the API.
+        private static int MakeSampleEvent(string[] args)
+        {
+            var events = args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal)
+                ? Path.GetFullPath(args[1]) : Path.Combine(AppFolder, "events");
+            var folder = Path.Combine(events, "sample");
+            Directory.CreateDirectory(folder);
+            foreach (var pdf in new[] { "part1.pdf", "part2.pdf" })
+                File.Copy(Path.Combine(AppFolder, "samples", pdf), Path.Combine(folder, pdf), true);
+
+            using (var session = new SwSession())
+            {
+                try
+                {
+                    session.BuildSampleKeysAsync(folder).GetAwaiter().GetResult();
+                }
+                finally
+                {
+                    if (!Has(args, "--keep-open")) session.ExitIfLaunchedAsync().GetAwaiter().GetResult();
+                }
+            }
+
+            var ev = new Smc.Core.Events.EventConfig
+            {
+                EventId = "sample",
+                Name = "Sample Speed Modeling Challenge",
+                TimeLimitSec = 1800,
+                BrainstormSec = 120, // Model Mania: 2 minutes with the drawing before SolidWorks opens
+                Stages =
+                {
+                    new Smc.Core.Events.StageConfig { Title = "Part 1", Drawing = "part1.pdf", Key = "key1.SLDPRT", MaterialHint = "6061 Alloy" },
+                    new Smc.Core.Events.StageConfig { Title = "Part 2", Drawing = "part2.pdf", Key = "key2.SLDPRT", MaterialHint = "6061 Alloy" },
+                },
+            };
+            ev.Save(folder);
+            Smc.Core.Events.EventConfig.Load(folder); // validates
+            Console.WriteLine("Sample event written to " + folder);
+
+            if (Smc.Core.Events.StationConfig.Load(AppFolder) == null)
+            {
+                var relative = folder.StartsWith(AppFolder, StringComparison.OrdinalIgnoreCase) ? folder.Substring(AppFolder.Length) : folder;
+                new Smc.Core.Events.StationConfig { StationId = "S1", Event = relative }.Save(AppFolder);
+                Console.WriteLine("station.json created: this PC runs the sample event.");
+            }
+            return 0;
+        }
+
+        // Test hook: acts as a participant in the running SolidWorks.
+        private static int Robot(string[] args)
+        {
+            var doc = Option(args, "--doc");
+            if (args.Length < 2 || doc == null)
+            {
+                Usage();
+                return 2;
+            }
+            using (var session = new SwSession())
+            {
+                var title = session.RobotModelAsync(args[1], Path.GetFullPath(doc)).GetAwaiter().GetResult();
+                Console.WriteLine("Robot modeled '" + args[1] + "' into " + title);
+            }
+            return 0;
         }
 
         // Grades one part against one key, like a station will after Submit.

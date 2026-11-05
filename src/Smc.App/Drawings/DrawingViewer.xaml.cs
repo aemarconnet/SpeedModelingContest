@@ -11,7 +11,7 @@ namespace Smc.App.Drawings
 {
     /// <summary>
     /// Shows a PDF drawing with page selection, zoom (buttons or Ctrl+wheel,
-    /// anchored at the cursor) and drag-to-pan. Zoom 1.0 = sheet fits the width.
+    /// anchored at the cursor) and drag-to-pan. Zoom 1.0 = the whole sheet fits.
     /// After each zoom the page is re-rendered at screen resolution so lines
     /// stay sharp; the old bitmap is stretched in the meantime.
     /// </summary>
@@ -65,7 +65,24 @@ namespace Smc.App.Drawings
             PageImage.Source = null;
         }
 
-        private double FitWidth => Math.Max(100, Scroller.ViewportWidth - PageImage.Margin.Left - PageImage.Margin.Right);
+        /// <summary>
+        /// Display width at zoom 1.0: the whole sheet fits, width and height. In the narrow
+        /// docked panel that is the width; full screen (brainstorm) it is the height, so
+        /// the title block isn't cut off.
+        /// </summary>
+        private double FitWidth
+        {
+            get
+            {
+                var areaW = Scroller.ActualWidth > 0 ? Scroller.ActualWidth : Scroller.ViewportWidth;
+                var areaH = Scroller.ActualHeight > 0 ? Scroller.ActualHeight : Scroller.ViewportHeight;
+                var byWidth = areaW - PageImage.Margin.Left - PageImage.Margin.Right - 2;
+                if (drawing == null || areaH <= 0) return Math.Max(100, byWidth);
+                var (w, h) = drawing.PageSize(page);
+                var byHeight = (areaH - PageImage.Margin.Top - PageImage.Margin.Bottom - 2) * w / h;
+                return Math.Max(100, Math.Min(byWidth, byHeight));
+            }
+        }
 
         private void ApplyLayout()
         {
@@ -99,9 +116,14 @@ namespace Smc.App.Drawings
             }
             if (version != renderVersion) return; // superseded by a newer zoom/page, or closed
             PageImage.Source = bitmap;
-            StatusText.Text = string.Format(CultureInfo.CurrentCulture, "{0} x {1} px in {2:F0} ms",
-                bitmap.PixelWidth, bitmap.PixelHeight, (DateTime.UtcNow - started).TotalMilliseconds);
+            StatusText.Text = ShowRenderStats
+                ? string.Format(CultureInfo.CurrentCulture, "{0} x {1} px in {2:F0} ms",
+                    bitmap.PixelWidth, bitmap.PixelHeight, (DateTime.UtcNow - started).TotalMilliseconds)
+                : "";
         }
+
+        /// <summary>Shows render size and time beside the zoom (diagnostics); off for participants.</summary>
+        public bool ShowRenderStats { get; set; } = true;
 
         private void ScheduleRender()
         {
@@ -179,7 +201,7 @@ namespace Smc.App.Drawings
 
         private void Scroller_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (drawing != null && e.WidthChanged) ScheduleRender();
+            if (drawing != null && (e.WidthChanged || e.HeightChanged)) ScheduleRender();
         }
     }
 }

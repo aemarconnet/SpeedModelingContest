@@ -70,25 +70,37 @@ namespace Smc.SolidWorks.Grading
     {
         public static GradeReport GradeFile(ISldWorks app, GradingKey key, string partPath, GradeOptions options, BodyOps ops)
         {
+            var doc = Documents.OpenReadOnly(app, partPath, out var wasOpen);
+            try
+            {
+                return GradeOpenDocument(app, key, doc, partPath, options, ops, closeBeforeOverlay: () => Documents.CloseUnlessWasOpen(app, doc, wasOpen));
+            }
+            catch
+            {
+                try { Documents.CloseUnlessWasOpen(app, doc, wasOpen); } catch (Exception) { }
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Grades a document that is already open, e.g. the participant's live part at Submit.
+        /// <paramref name="closeBeforeOverlay"/> runs once the document is no longer needed.
+        /// </summary>
+        public static GradeReport GradeOpenDocument(ISldWorks app, GradingKey key, ModelDoc2 doc, string partPath,
+            GradeOptions options, BodyOps ops, Action? closeBeforeOverlay = null)
+        {
             var total = Stopwatch.StartNew();
             var report = new GradeReport { KeyFile = key.Path, PartFile = partPath, Key = key.Measure };
             PartGeometry? geometry = null;
 
-            var doc = Documents.OpenReadOnly(app, partPath, out var wasOpen);
-            try
+            report.Part = MassReader.Read(doc);
+            report.Features = FeatureLog.Read(doc, options.ForbiddenFeatureTypes);
+            if (options.RunOverlay)
             {
-                report.Part = MassReader.Read(doc);
-                report.Features = FeatureLog.Read(doc, options.ForbiddenFeatureTypes);
-                if (options.RunOverlay)
-                {
-                    try { geometry = GeometryLoader.FromDocument(doc, ops); }
-                    catch (Exception ex) { report.Notes.Add("overlay not done: " + ex.Message); }
-                }
+                try { geometry = GeometryLoader.FromDocument(doc, ops); }
+                catch (Exception ex) { report.Notes.Add("overlay not done: " + ex.Message); }
             }
-            finally
-            {
-                Documents.CloseUnlessWasOpen(app, doc, wasOpen);
-            }
+            closeBeforeOverlay?.Invoke();
             report.MeasureMs = total.ElapsedMilliseconds;
 
             report.MassDevPct = TierRules.PctDev(report.Part.MassG, key.Measure.MassG);

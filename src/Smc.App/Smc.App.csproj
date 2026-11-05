@@ -17,6 +17,10 @@
                       GeneratePathProperty="true" ExcludeAssets="build;buildTransitive" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Screen capture and the process video's frames (DESIGN.md 5.4). -->
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Smc.Core\Smc.Core.csproj" />
     <ProjectReference Include="..\Smc.SolidWorks\Smc.SolidWorks.csproj" />
   </ItemGroup>
@@ -25,6 +29,6 @@
           CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Update="README.TXT" CopyToOutputDirectory="PreserveNewest" />
     <None Update="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\samples\sample-drawing.pdf" Link="samples\sample-drawing.pdf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\samples\*.pdf" Link="samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

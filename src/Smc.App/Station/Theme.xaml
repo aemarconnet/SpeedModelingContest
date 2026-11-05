@@ -1,0 +1,100 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+      Marconnet Technologies look, interim until the style guide is applied.
+      Brand spot colour: PANTONE 200 U, the primary colour for actions and brand marks.
+      BrandColor is Pantone 200's published screen value; when the style guide arrives,
+      replace it with the guide's screen value for 200 U (everything else follows).
+      Red belongs to the brand, so no status uses it: the tiers are green, amber and slate.
+    -->
+    <Color x:Key="BrandColor">#BA0C2F</Color>
+    <Color x:Key="BrandDarkColor">#8F0A25</Color>
+    <SolidColorBrush x:Key="BrandBrush" Color="{StaticResource BrandColor}" />
+    <SolidColorBrush x:Key="BrandDarkBrush" Color="{StaticResource BrandDarkColor}" />
+
+    <SolidColorBrush x:Key="PageBrush" Color="#F4F4F5" />
+    <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="HeaderBrush" Color="#202226" />
+    <SolidColorBrush x:Key="HeaderSubtleBrush" Color="#B9BDC4" />
+    <SolidColorBrush x:Key="TextBrush" Color="#1D1F23" />
+    <SolidColorBrush x:Key="MutedBrush" Color="#5F646C" />
+    <SolidColorBrush x:Key="LineBrush" Color="#DCDDE0" />
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource BrandColor}" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="{StaticResource BrandDarkColor}" />
+    <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource BrandColor}" />
+    <SolidColorBrush x:Key="WarnBrush" Color="#B7791F" />
+    <SolidColorBrush x:Key="Tier1Brush" Color="#2E7D32" />
+    <SolidColorBrush x:Key="Tier2Brush" Color="#B7791F" />
+    <SolidColorBrush x:Key="Tier3Brush" Color="#4B5260" />
+    <SolidColorBrush x:Key="HighlightBrush" Color="#FBE9EC" />
+
+    <Style x:Key="Title" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="34" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="Subtitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="Body" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="18" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="FieldLabel" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Margin" Value="0,14,0,4" />
+    </Style>
+    <Style x:Key="Field" TargetType="TextBox">
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="Padding" Value="8,6" />
+        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+    </Style>
+
+    <Style x:Key="ActionButton" TargetType="Button">
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+        <Setter Property="Padding" Value="28,12" />
+        <Setter Property="Margin" Value="0,0,12,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.75" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource ActionButton}">
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Background" Value="#E4E5E8" />
+        <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CardBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="28" />
+    </Style>
+</ResourceDictionary>

@@ -1,0 +1,56 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 792 612] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1394 >>
+stream
+1 w 20 20 752 572 re S
+0.5 w 552 20 220 90 re S 552 50 m 772 50 l S
+BT /F1 13 Tf 562 88 Td (SPEED MODELING CONTEST) Tj ET
+BT /F1 10 Tf 562 70 Td (PART 1) Tj ET
+BT /F1 9 Tf 562 56 Td (Units: mm    Material: 6061 Alloy) Tj ET
+BT /F1 8 Tf 562 32 Td (Synthetic sample sheet) Tj ET
+BT /F1 16 Tf 60 540 Td (PART 1) Tj ET
+1.5 w 120 300 200 100 re S
+245 350 m 245 363.81 233.81 375 220 375 c 206.19 375 195 363.81 195 350 c 195 336.19 206.19 325 220 325 c 233.81 325 245 336.19 245 350 c S
+0.4 w [8 3 2 3] 0 d 183 350 m 257 350 l S 220 313 m 220 387 l S [] 0 d
+0.5 w 120 295 m 120 258 l S 320 295 m 320 258 l S 120 266 m 320 266 l S
+120 266 m 129 269 l 129 263 l f 320 266 m 311 269 l 311 263 l f
+BT /F1 11 Tf 210 270 Td (200) Tj ET
+0.5 w 115 300 m 78 300 l S 115 400 m 78 400 l S 86 300 m 86 400 l S
+86 300 m 83 309 l 89 309 l f 86 400 m 83 391 l 89 391 l f
+BT /F1 11 Tf 58 346 Td (100) Tj ET
+0.5 w 237.5 367.5 m 300 450 l 360 450 l S
+BT /F1 11 Tf 304 454 Td (DIA 50 THRU) Tj ET
+1.5 w 420 300 40 100 re S
+0.75 w [6 3] 0 d 420 325 m 460 325 l S 420 375 m 460 375 l S [] 0 d
+0.5 w 420 295 m 420 258 l S 460 295 m 460 258 l S 420 266 m 460 266 l S
+420 266 m 429 269 l 429 263 l f 460 266 m 451 269 l 451 263 l f
+BT /F1 11 Tf 433 248 Td (40) Tj ET
+BT /F1 10 Tf 120 220 Td (FRONT) Tj ET BT /F1 10 Tf 418 220 Td (RIGHT) Tj ET
+BT /F1 11 Tf 60 150 Td (Extrude the plate 40 mm, cut the hole through all.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000001687 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1757
+%%EOF

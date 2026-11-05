@@ -22,7 +22,7 @@ namespace Smc.SolidWorks
     /// The app's only door to SolidWorks. Every method hops onto the worker
     /// thread; nothing COM-related leaks out.
     /// </summary>
-    public sealed class SwSession : IDisposable
+    public sealed partial class SwSession : IDisposable
     {
         private static readonly TimeSpan StartupTimeout = TimeSpan.FromMinutes(3);
         private readonly SwWorker worker = new SwWorker();

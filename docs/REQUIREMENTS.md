@@ -43,12 +43,28 @@ posts the result to a live, tiered leaderboard.
      registration; an admin can override.
 4. **Start** - the app creates a new part in SOLIDWORKS, shows the PDF
    drawing(s) inside the app, and starts the timer.
+   - **Brainstorm** (added 2026-11-04, Model Mania style, configurable
+     per event; Model Mania uses 2 minutes): the participant studies the
+     drawing before SOLIDWORKS opens, and that time is not counted. The
+     timer starts when the brainstorm ends, when the participant chooses
+     to start early, or **the moment they start using SOLIDWORKS** (e.g.
+     creating their first sketch), whichever comes first.
 5. **Submit** - **one shot only** (a confirmation dialog warns first).
    The app saves the part named after the participant, stops the timer,
    and grades it.
 6. **Result screen** - the participant sees their **tier, time,
    mass/volume error, and rank**, then the leaderboard with their row
    highlighted.
+
+### Process record (added 2026-11-04)
+
+- While the participant models, the app **silently** screenshots
+  SOLIDWORKS each time they finish a sketch or add a feature, and once
+  at Submit. Nothing interrupts or alerts them.
+- After the attempt, the shots become a **short video of the process**
+  (MP4). It is kept with the attempt and copied to the submissions folder
+  beside the parts.
+- Configurable per event (on by default).
 
 ### Time limit
 
@@ -62,7 +78,15 @@ posts the result to a live, tiered leaderboard.
   - Part 1 must reach **Tier 1 or Tier 2** to unlock the Part 2 drawing.
   - If Part 1 lands in **Tier 3, the attempt ends** and the participant
     is ranked in Tier 3 on their Part 1 error.
-  - Final tier comes from Part 2; time = total, Start to final Submit.
+  - Final tier comes from Part 2; time = total modeling time, Start to
+    final Submit, not counting brainstorms or grading.
+
+### Look and branding
+
+- Marconnet Technologies, LLC standard colour scheme and design
+  aesthetics, with consistent branding. **PANTONE 200 U is the primary
+  spot colour.** The full style guide is to follow; until then the app
+  uses an interim theme built on that colour (DESIGN.md 5.2).
 
 ## 5. Grading
 

@@ -73,18 +73,15 @@ if (-not $SkipTests) {
 }
 
 $dist = if ($OutDir) { $OutDir } else { Join-Path $root 'dist\SpeedModelingContest' }
-if (Test-Path $dist) {
-    try {
-        Remove-Item $dist -Recurse -Force
-    }
-    catch {
-        throw "Can't replace '$dist': a SpeedModelingContest.exe started from it is still running (or still " +
-              "shutting down). Close it, or publish elsewhere with -OutDir <folder>."
-    }
-}
+# Publish over the existing folder: the app files are replaced, while events\, data\
+# (contest results), logs\ and station.json are kept. Updating a station must never
+# lose its results.
 Write-Host 'Publishing portable folder...'
 & $dotnet publish (Join-Path $root 'src\Smc.App\Smc.App.csproj') @common --no-build -o $dist
-if ($LASTEXITCODE) { throw 'Publish failed.' }
+if ($LASTEXITCODE) {
+    throw "Publish to '$dist' failed. If a SpeedModelingContest.exe started from there is still running, " +
+          "close it, or publish elsewhere with -OutDir <folder>."
+}
 
 Write-Host ''
 Write-Host "Portable app: $dist"

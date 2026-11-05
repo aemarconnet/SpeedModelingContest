@@ -322,6 +322,16 @@ namespace Smc.SolidWorks.Fixtures
         private static void Extrude(ModelDoc2 doc, int plane, double x0, double y0, double x1, double y1,
             double cx, double cy, double r, double depth, bool merge, double startOffset)
         {
+            ExtrudeSketch(doc, plane, sm =>
+            {
+                sm.CreateCornerRectangle(x0, y0, 0, x1, y1, 0);
+                if (r > 0) sm.CreateCircleByRadius(cx, cy, 0, r);
+            }, depth, merge, startOffset);
+        }
+
+        /// <summary>Sketches on a standard plane (0 Front, 1 Top, 2 Right) and extrudes it blind.</summary>
+        internal static void ExtrudeSketch(ModelDoc2 doc, int plane, Action<SketchManager> draw, double depth, bool merge, double startOffset)
+        {
             var planes = new List<Feature>();
             for (var f = doc.FirstFeature() as Feature; f != null && planes.Count < 3; f = f.GetNextFeature() as Feature)
                 if (f.GetTypeName2() == "RefPlane") planes.Add(f);
@@ -335,8 +345,7 @@ namespace Smc.SolidWorks.Fixtures
             sm.DisplayWhenAdded = false;
             try
             {
-                sm.CreateCornerRectangle(x0, y0, 0, x1, y1, 0);
-                if (r > 0) sm.CreateCircleByRadius(cx, cy, 0, r);
+                draw(sm);
             }
             finally
             {
@@ -361,7 +370,7 @@ namespace Smc.SolidWorks.Fixtures
             if (feature == null) throw new GradingException("Extrusion failed.");
         }
 
-        private static void SetMaterial(ModelDoc2 doc, string material)
+        internal static void SetMaterial(ModelDoc2 doc, string material)
         {
             var part = (PartDoc)doc;
             part.SetMaterialPropertyName2("", "SOLIDWORKS Materials", material);

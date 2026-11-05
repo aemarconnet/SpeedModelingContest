@@ -122,8 +122,10 @@ SpeedModelingContest\
       stage1.key.sealed               encrypted key part
       stage2.pdf.sealed  stage2.key.sealed
   data\<eventId>\                     created at runtime (never in git)
-    attempts\<attemptId>\             attempt.json, parts, overlay, images
-    submissions\                      "<Name> - <Event> Part 1.SLDPRT" copies
+    attempts\<attemptId>\             attempt.json, parts, overlay, images,
+                                      process\*.jpg shots, process.mp4 (5.4)
+    submissions\                      "<Name> - <Event> Part 1.SLDPRT" copies,
+                                      "<Name> - <Event> process video.mp4"
     outbox\                           <attemptId>.zip waiting for delivery
     registry.json                     known contact keys (dedupe cache)
   logs\
@@ -150,10 +152,13 @@ event's submissions can also be batch-graded with the macro afterwards.
   "stages": [
     { "title": "Part 1", "drawing": "stage1.pdf.sealed", "key": "stage1.key.sealed",
       "materialHint": "6061 Alloy" },
-    { "title": "Part 2 - change", "drawing": "stage2.pdf.sealed", "key": "stage2.key.sealed" }
+    { "title": "Part 2 - change", "drawing": "stage2.pdf.sealed", "key": "stage2.key.sealed",
+      "brainstormSec": null }
   ],
   "timeLimitSec": 1800,
   "timeWarningsSec": [300, 60],
+  "brainstormSec": 120,
+  "recordProcess": true,
   "tiers": { "t1ErrPct": 0.01, "t1OverlapPct": 99.5, "t2ErrPct": 1.0, "t2OverlapPct": 97.0 },
   "template": "template.prtdot",
   "revealMassOnResult": false,
@@ -171,6 +176,14 @@ event's submissions can also be batch-graded with the macro afterwards.
 - One stage gives a single-part event; two stages give the Part 1 + Part 2
   format. **[Agreed]** configurable per event.
 - Tier thresholds are per event, defaulting to 0.01 % / 1 %. **[Agreed]**
+- `brainstormSec` **[Agreed 2026-11-04]**: seconds to study the drawing
+  before SolidWorks opens (Model Mania: 120; 0 = none). It applies to the
+  first part. A stage's own `brainstormSec` overrides it: null means
+  none for later parts, and 0 switches it off. It is not counted in the
+  time (section 5.1).
+- `recordProcess` **[Agreed 2026-11-04]**: default true. Silently
+  screenshot SolidWorks after each finished sketch and feature, then make
+  a process video (section 5.4).
 - `revealMassOnResult: false` **[Design]**: the result screen shows error %
   but never absolute masses. Showing the participant's mass alongside
   their error % would let anyone work out the answer mass and pass it to
@@ -230,7 +243,9 @@ stateDiagram-v2
   Instructions --> Registration: Continue
   Registration --> Ready: valid and not a duplicate
   Registration --> Idle: Cancel or timeout
-  Ready --> Modeling: Start (new part created, drawing shown, clock starts)
+  Ready --> Brainstorm: Start, with brainstormSec > 0 (new part created, SolidWorks minimized, drawing shown)
+  Brainstorm --> Modeling: countdown ends, "Start modeling now", or any use of SolidWorks
+  Ready --> Modeling: Start, no brainstorm (new part created, drawing shown, clock starts)
   Modeling --> Grading: Submit (confirmed) or time limit reached
   Grading --> Modeling: Part 1 passed (T1/T2) and a stage remains, clock resumes
   Grading --> Result: final stage graded, or Part 1 in Tier 3, or time over
@@ -247,6 +262,7 @@ stateDiagram-v2
 | **Instructions** | `README.TXT`. |
 | **Registration** | Name, Email *or* Cell, Company (all required), plus the consent checkbox if `consentText` is set. Duplicate contact is blocked with "already competed - ask staff". **[Agreed]** |
 | **Ready** | Rules summary: number of stages, time limit, "apply the material named on the drawing", "one submit only". Big **Start**. SolidWorks is checked and the event unlocked before this screen can show. |
+| **Brainstorm** | The same panel full screen with SolidWorks minimized: the drawing, an amber "Brainstorm" chip, the countdown in place of the clock, and **Start modeling now** in place of Submit. The viewer is kept, so zoom and pan carry over into modeling. |
 | **Modeling** | PDF viewer (pages, zoom, pan), large clock, countdown if limited, stage indicator, **Submit** button with a confirmation dialog. |
 | **Grading** | Progress steps: Saving, Measuring, Comparing shape. The clock is stopped. |
 | **Result** | Tier badge, time, error %, shape overlap %, the overlay image (key green / yours orange, the macro's colours), rank: "#4 overall - #2 in Tier 1". **[Agreed]** |
@@ -255,6 +271,27 @@ stateDiagram-v2
 
 - The clock starts when the new part is open **and** the drawing is
   rendered. That moment is when the participant first sees the drawing.
+- **Brainstorm** (when configured): the part is created first, then
+  SolidWorks is minimized and the drawing fills the screen; the clock
+  is not running. The clock starts, and SolidWorks is docked beside the
+  panel, at the first of the following:
+  - the countdown ends;
+  - the participant presses "Start modeling now";
+  - the participant uses SolidWorks. **[Agreed]** The clock must be
+    running from their first action in SolidWorks, such as creating
+    their first sketch.
+
+  Use of SolidWorks is detected two ways:
+  - the station checks its window every 100 ms, and the window brought
+    back from minimized counts as use;
+  - every 0.5 s the worker checks the part: an open sketch, a change in
+    feature count, the part becoming dirty, another document made
+    active, or the part closed.
+
+  An early start is noticed within about half a second, and the
+  participant sees "You started in SolidWorks, so your clock is
+  running." Each stage records `brainstormMs` and `brainstormEndedBy`
+  (`time`, `participant` or `solidworks`).
 - Submit stops the clock at the click. Saving and grading are not
   counted.
 - Two-stage events: the clock pauses while Part 1 is graded and resumes
@@ -262,9 +299,17 @@ stateDiagram-v2
   modeling times.
 - Time limit: warnings at `timeWarningsSec`. At zero the current stage is
   auto-submitted as-is, with no confirmation. **[Agreed]** The limit
-  covers the total across stages. **[Open, Q4]**
+  covers the total across stages. **[Agreed]**
 
 ### 5.2 Window layout [Design]
+
+The modeling screen follows the pattern participants know from the
+SOLIDWORKS certification exam client (Tangix TesterPRO). A narrow
+panel runs beside SolidWorks with the task and drawing on the left and
+SolidWorks on the right. A header strip always shows who is competing,
+the stage and the clock, and finishing takes one deliberate,
+confirmed click. The app borrows those working patterns, not that
+product's branding or look.
 
 - `split` (single monitor): the app fills the left 40 %, and SolidWorks'
   main frame is moved into the remaining 60 % with Win32 `SetWindowPos`
@@ -272,6 +317,20 @@ stateDiagram-v2
   never covered.
 - `dual`: the app goes full-screen on monitor 2 and SolidWorks is
   maximized on monitor 1.
+
+**Look [Agreed 2026-11-04]:** the Marconnet Technologies, LLC standard
+colour scheme and design aesthetics, with consistent branding and
+**PANTONE 200 U as the primary spot colour**. Until the style guide is
+supplied, `Station/Theme.xaml` holds an interim theme:
+- `BrandColor` is Pantone 200's published screen value, #BA0C2F. It is
+  the one value to replace with the guide's screen value for 200 U.
+- The brand colour is used for primary actions, the stage chip, the
+  leaderboard highlight tint and a 6 px rule across the top of every
+  screen.
+- Neutral charcoal header, light grey page.
+- Red is reserved for the brand, so the tiers are green (1), amber (2)
+  and slate (3).
+- Fonts and logo wait for the guide.
 
 ### 5.3 Submit sequence
 
@@ -302,6 +361,70 @@ Open sketches and PropertyManager pages are closed before saving, so a
 half-finished command can't block the save. The participant is told
 this on the Ready screen. The exact API calls are a Milestone 2 spike
 (section 16).
+
+### 5.4 Process shots and video [Agreed 2026-11-04]
+
+The station silently screenshots SolidWorks each time the participant
+finishes a sketch or adds a feature, and once more at Submit. After the
+attempt it turns the shots into a short video of how the part was built.
+Nothing is shown or played to the participant while they model. The
+event's `recordProcess` (default true) turns this off.
+
+**Detecting a finished step.** While the clock runs, the station asks
+SolidWorks every 500 ms (`SwSession.PollModelChangeAsync`) for:
+- the open sketch (`GetActiveSketch2`), and
+- the feature count including sub-features
+  (`FeatureManager.GetFeatureCount(false)`).
+
+When nothing changed, that is a handful of quick calls. The feature list
+is only read when the count changes, and new features are found by
+`Feature.GetID()` against those already seen. The baseline is taken
+when each part starts, so Part 1's features don't count again in Part 2.
+- A sketch counts when it is **closed**: the open sketch at the last poll
+  is no longer open, or a new sketch appeared and was closed between
+  polls.
+- Any other new feature counts at once. Its sketches are absorbed, so
+  the shot is labelled with the feature ("Boss-Extrude1").
+- Tree folders, lights, the origin and the like are ignored.
+- Edits to existing features and deletions take no shot; Submit's shot
+  shows the final state.
+
+**Taking the shot.** The station copies the SolidWorks window's pixels
+from the screen (`Graphics.CopyFromScreen` over the window's DWM frame
+bounds). Nothing is sent to SolidWorks, so neither it nor the
+participant can tell. The shot shows the feature tree and the model as
+the participant saw them.
+- If the screen can't be read (a locked PC, or a black image), SolidWorks
+  renders the graphics area instead (`ModelDoc2.SaveBMP` at the view's
+  own size). The record notes the source: `screen` or `view`.
+- Shots are JPEG (quality 85), `process\0001-feature.jpg` in the attempt
+  folder, at most 300 per part.
+- Each shot is listed in its stage's record: contest clock, kind, label,
+  file and source.
+- A failed shot is logged once and never stops the contest.
+
+**The video.** When the attempt finishes, `ProcessVideo` builds
+`process.mp4` in the background on a below-normal-priority thread, after
+the result is shown.
+- **Sequence:**
+  - A title card (event, name, date).
+  - Each part's drawing (2.5 s).
+  - That part's shots. Each is captioned with the feature and the contest
+    clock and shown for 0.3-0.9 s, so the shots share about 40 s.
+  - The finished model held a little longer.
+  - An end card with the result headline, tier colour and time.
+- **Format:** 15 fps with short cross-fades.
+- **Size:** 720 px of picture over a 64 px caption bar with the brand
+  rule. The width follows the shots (the docked SolidWorks window is about
+  square), from 720 to 1280 px.
+- **Colours:** read from `Station/Theme.xaml`, so the video follows the
+  branding.
+- **Encoder:** Windows' own Media Foundation H.264 encoder (`Mp4Writer`),
+  so nothing is shipped or licensed.
+- **Copy:** the file is also copied to `submissions` as
+  "<Name> - <Event> process video.mp4".
+- **Rebuild:** `SpeedModelingContest.exe make-video <attemptFolder>`
+  rebuilds a video, for example after changing the theme.
 
 ---
 
@@ -339,7 +462,7 @@ this on the Ready screen. The exact API calls are a Milestone 2 spike
 
 | Step | Action |
 |---|---|
-| Ready | Close all documents. Confirm the key bodies are loaded. |
+| Ready | Close the previous attempt's part, and only that: other open documents are never closed, so no one's unsaved work is discarded (changed in M2). Confirm the key bodies are loaded. |
 | Start | `NewDocument(template)`. Write custom property `SMC_AttemptId`, then `SaveAs3` straight to `attempts\<id>\work.SLDPRT`, so the part has a real path and SolidWorks auto-recover covers it. Record the template's feature names. |
 | Modeling | Subscribe to the part's `DestroyNotify2`. If the participant closes it, reopen it from disk at once and show a banner. |
 | Submit | As section 5.3. The app grades **the document object it created**, whichever window is active. |
@@ -415,7 +538,7 @@ Sort ascending by:
 
 1. tier (1, 2, 3)
 2. Tiers 1-2: total time
-3. Tier 3: **stages passed, descending** **[Open, Q1]**, then A, then time
+3. Tier 3: **stages passed, descending** **[Agreed]**, then A, then time
 4. final tie-break: earlier final-submit timestamp
 
 Attempts that are voided, DQ'd for integrity, aborted or still pending
@@ -434,7 +557,7 @@ every change; hundreds of rows take microseconds.
 
 - **Hard**: the attempt status becomes `DQ-Integrity`, which hides it
   from the leaderboard until an admin reinstates or confirms it. The
-  participant sees "Submitted - under review". **[Open, Q2]**
+  participant sees "Submitted - under review". **[Agreed]**
 - **Soft**: the attempt is ranked normally, with a flag shown in the
   admin list.
 - `DateCreated` is a string. It is parsed with the station's culture and
@@ -638,7 +761,7 @@ station, and travels with the attempt package.
 
 | Failure | Behaviour |
 |---|---|
-| SolidWorks crashes mid-attempt | The worker sees the process exit (`ISldWorks.GetProcessID`, then `Process.Exited`). The clock **pauses automatically**, and the Recovery screen asks for staff. Admin restarts SolidWorks, the participant recovers the part (auto-recover or the last save), and admin resumes. Downtime is recorded and excluded. **[Open, Q3]** |
+| SolidWorks crashes mid-attempt | The worker sees the process exit (`ISldWorks.GetProcessID`, then `Process.Exited`). The clock **pauses automatically**, and the Recovery screen asks for staff. Admin restarts SolidWorks, the participant recovers the part (auto-recover or the last save), and admin resumes. Downtime is recorded and excluded. **[Agreed]** |
 | App crashes mid-attempt | On restart, an `InProgress` attempt opens the Recovery screen. Elapsed time is rebuilt from the UTC timestamps; admin resumes or ends the attempt. |
 | Participant closes the part | Reopened from disk at once (last save), with a banner. Instructions tell participants to press Ctrl+S now and then. |
 | Grading throws | Retried once (as in the macro). Then stage status `NeedsReview` with the error. Mass and volume are still recorded if those succeeded. |
@@ -693,6 +816,12 @@ report to the clipboard, like the macro's `ReportFailure`.
   pairs.
 - **CLI** for regression and support:
   `SpeedModelingContest.exe grade --key k.SLDPRT --part p.SLDPRT --json`
+- **Station end to end** (needs SolidWorks): a UI Automation script runs
+  the published station against the sample event. The `robot` verb
+  models into the attempt's part, and `SMC_SNAPSHOTS=<folder>` makes
+  the station save each screen as a PNG with `RenderTargetBitmap`. That
+  works while the workstation is locked, when screen captures come out
+  blank.
 - **Event rehearsal checklist** in `docs/`: unlock, self-test, three
   dummy entrants per mode, crash drills, USB round trip.
 
@@ -702,8 +831,8 @@ report to the clipboard, like the macro's `ReportFailure`.
 |---|---|---|
 | M0 | Solution skeleton, `build.ps1`, portable publish; spikes: SolidWorks connect/launch from the worker thread, `Windows.Data.Pdf` rendering in WPF on .NET 4.8 | toolchain, COM threading, PDF approach |
 | M1 | Grading engine port + `grade` CLI + fixtures + feature-type probe | grading accuracy (the heart of the app) |
-| M2 | Single-PC station, single stage: all screens, clock, submit, result, embedded leaderboard | core participant experience |
-| M3 | Two stages, time limit and auto-submit, integrity checks, sealed event package, Prepare Event tool | contest rules and secrecy |
+| M2 | Single-PC station: all screens, clock, submit, result, embedded leaderboard; two stages, time limit and auto-submit, integrity checks (moved up from M3) | core participant experience, contest rules |
+| M3 | Sealed event package, Prepare Event tool, admin password, `DateCreated` soft check | secrecy |
 | M4 | Store and forward: shared folder, USB, HTTP host role | multi-PC venues |
 | M5 | Admin panel complete, CSV export, purge, recovery screens | operations |
 | M6 | Multi-version SolidWorks testing, rehearsal, README for event staff, full third-party licence texts in `licenses\` | field readiness |
@@ -746,7 +875,83 @@ M1 observations:
   "rotated 180 deg about (0.00, 0.71, 0.71)". The geometry is right; M2
   may prefer the smallest angle on ties.
 - The PNG framing is off-centre (800x600 vs the window's aspect); to fix
-  for the M2 result screen.
+  for the M2 result screen. Fixed in M2:
+  - Cause: `SaveBMP` at a shape other than the view's keeps one side and
+    cuts the other.
+  - The image now takes the view's own shape from
+    `ModelView.GetVisibleBox`, rendered with the short side 900 px. That
+    keeps it sharp even when document windows are tiled, as in a
+    284x951 px view.
+  - It is then cropped to the model (dark edges and the green/orange
+    bodies) with a margin, and fitted into 1000x750.
+
+**M2 status: done (2026-11-04).**
+- The station runs one participant at a time through every screen in
+  section 5, and the idle screen shows the live leaderboard.
+  - The flow: Idle, Instructions, Registration, Ready, Brainstorm (if
+    configured), Modeling, Grading, Result, Leaderboard.
+  - The modeling screen follows the 5.2 layout: a dark header (event,
+    entrant, part, clock, time left), the drawing, and one Submit
+    button with a confirmation. The panel takes the left 40% and
+    SolidWorks is docked in the rest.
+  - Brainstorm and the interim Marconnet Technologies theme (PANTONE
+    200 U) were added late in M2 at the user's request (sections 5.1
+    and 5.2), and so were the silent process shots and video
+    (section 5.4).
+- Two-part events, the time limit with warnings and auto-submit, and
+  the three integrity checks were brought forward from M3:
+  - forbidden feature types and external references are hard checks;
+  - the `SMC_AttemptId` custom property is the hard check that the part
+    is the app's own;
+  - "built faster than `minPlausibleSeconds`" is a soft flag.
+
+  Hard failures hide the result until reviewed (Q2).
+- Results are stored in `data\<event>\attempts\<id>\attempt.json`,
+  written atomically. Each stage's part copy, difference part and PNG
+  sit beside it. Every stage's part is also copied to
+  `data\<event>\submissions\<Name> - <Event> <Part>.SLDPRT`.
+- The station attaches to a running SolidWorks or starts one. It never
+  closes documents it didn't create, and on exit it closes SolidWorks
+  only if it started it.
+- Unit tests: 91 pass. A rebuild publishes over the app folder and keeps
+  `events\`, `data\`, `logs\` and `station.json`.
+- End to end on SOLIDWORKS 2026 SP3.2, with the station attached to an
+  already-open SolidWorks. The main scenario takes 119 s and the timed
+  scenario 87 s, including the process shots and videos:
+
+| Step | Result |
+|---|---|
+| Station start: connect, load 2 keys, self-test | idle screen in 2 s |
+| Jane: Part 1 then Part 2, both right | Tier 1, 2 of 2 parts, 16.1 s, ranked #1 |
+| John: Part 1 at 42 mm instead of 40 | Tier 3, 5% error, 95.24% shape match, ranked #2; attempt ends after Part 1 |
+| John again as "(555) 123 4567" | refused as the same contact as 555-123-4567 |
+| Docking on a 1920 px work area | station 0-768 px, SolidWorks 768-1920 px |
+| Timed (40 s limit, warnings 300/60/20): Part 1 right, then the part closed | only the 20 s warning shows; auto-submit at 40.1 s; the part is reopened from its last save and graded Tier 1; the attempt ends Tier 3, "Part 2 not reached" |
+| Grading time per stage, including the difference part and PNG | 4-8 s |
+
+M2 observations:
+- Jane's 16 s run carries the soft "under 120 s" flag in her record. It
+  is visible to staff only and doesn't change her rank.
+- Time warnings at or above the limit are dropped when the event loads,
+  so a short event doesn't open with a "5:00 left" toast.
+- After reopening a part, SolidWorks keeps the attempt folder as its
+  current directory. The folder can't be deleted until SolidWorks opens
+  something else, but every file in it can.
+- Not yet exercised live: a SolidWorks crash. Recovery screens come in
+  M5.
+- Station set-up: on the dev PC, SolidWorks' Task Pane is docked open at
+  about 600 px. With SolidWorks docked into 1152 px, that leaves a
+  graphics area of about 285 px, and the overlay renders and view-source
+  process shots inherit that shape. Contest PCs should have the Task
+  Pane collapsed.
+- Process shots (5.4), end to end with the PC locked: every shot used
+  the `view` fallback.
+  - Jane got Boss-Extrude1 and Submitted, then Sketch2, Boss-Extrude2 and
+    Submitted, giving a 16 s, 549 KB video made in 0.5 s.
+  - John got Boss-Extrude1 (modeled during the brainstorm) and Submitted.
+  - Both videos were copied to submissions.
+  - The `screen` source (CopyFromScreen of the SolidWorks window) needs
+    an unlocked desktop and is not yet verified live.
 
 ---
 
@@ -754,8 +959,8 @@ M1 observations:
 
 | # | Question | Proposed answer |
 |---|---|---|
-| Q1 | Within Tier 3 in two-stage events, do people who passed Part 1 rank above those who failed it, whatever their error? | Yes: stages passed first, then accuracy, then time |
-| Q2 | A hard integrity failure (imported geometry, wrong part): hide pending admin review, or rank it with a visible flag? | Hide pending review |
-| Q3 | SolidWorks crash: pause the clock automatically and credit downtime? | Yes, with admin resume |
-| Q4 | Does the time limit cover the total across stages, or each stage separately? | Total |
+| Q1 | Within Tier 3 in two-stage events, do people who passed Part 1 rank above those who failed it, whatever their error? | **Agreed 2026-11-04: yes**; stages passed first, then accuracy, then time |
+| Q2 | A hard integrity failure (imported geometry, wrong part): hide pending admin review, or rank it with a visible flag? | **Agreed 2026-11-04: hide pending review** |
+| Q3 | SolidWorks crash: pause the clock automatically and credit downtime? | **Agreed 2026-11-04: yes**, with admin resume |
+| Q4 | Does the time limit cover the total across stages, or each stage separately? | **Agreed 2026-11-04: total** |
 | Q5 | Oldest SolidWorks version to support? | **Answered 2026-11-04: SOLIDWORKS 2022 or newer** |

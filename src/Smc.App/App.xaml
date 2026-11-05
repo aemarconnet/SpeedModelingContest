@@ -3,10 +3,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              DispatcherUnhandledException="OnDispatcherUnhandledException">
     <Application.Resources>
-        <Style TargetType="Button">
-            <Setter Property="Padding" Value="12,4" />
-            <Setter Property="Margin" Value="0,0,8,0" />
-            <Setter Property="MinHeight" Value="30" />
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Station/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <!-- Default button look for the diagnostics window. -->
+            <Style TargetType="Button">
+                <Setter Property="Padding" Value="12,4" />
+                <Setter Property="Margin" Value="0,0,8,0" />
+                <Setter Property="MinHeight" Value="30" />
+            </Style>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>
