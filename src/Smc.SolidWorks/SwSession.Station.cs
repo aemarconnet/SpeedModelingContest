@@ -32,7 +32,7 @@ namespace Smc.SolidWorks
         public List<string> Warnings { get; } = new List<string>();
     }
 
-    /// <summary>What the participant just finished in SolidWorks (DESIGN.md 5.4).</summary>
+    /// <summary>What the participant just finished in SolidWorks, and what is open now (DESIGN.md 5.4).</summary>
     public sealed class ModelChange
     {
         public ModelChange(string kind, IEnumerable<string> names)
@@ -48,6 +48,12 @@ namespace Smc.SolidWorks
 
         /// <summary>Documents opened in SolidWorks since the part started (full paths), other than the attempt's own.</summary>
         public List<string> OpenedDocuments { get; } = new List<string>();
+
+        /// <summary>The sketch being edited now, or null.</summary>
+        public string? OpenSketch { get; set; }
+
+        /// <summary>The title of the PropertyManager open now (a feature's settings, "Boss-Extrude"), or null.</summary>
+        public string? CommandTitle { get; set; }
 
         public bool IsModeling => Kind.Length > 0;
 
@@ -69,6 +75,7 @@ namespace Smc.SolidWorks
         private readonly HashSet<int> knownFeatures = new HashSet<int>(); // for PollModelChangeAsync: feature IDs seen
         private int knownFeatureTotal = -1;
         private string? openSketch;      // the sketch being edited at the last poll
+        private string? lastCommandTitle; // the PropertyManager open at the last poll (for the log)
         private int pollWarnings;
         private readonly HashSet<string> templateFeatures = new HashSet<string>();
         private readonly HashSet<string> knownDocuments = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // open at the part's start
@@ -189,7 +196,9 @@ namespace Smc.SolidWorks
         /// While modeling: what has the participant finished since the last call? A sketch they
         /// closed, or new features (the sketches inside them included), for the process shots
         /// (DESIGN.md 5.4); and any document they opened, for the integrity record (DESIGN.md 8).
-        /// Null if nothing. When nothing changed it costs a handful of quick calls into SolidWorks.
+        /// Also what is open now (a sketch, a feature's PropertyManager), so the station can keep a
+        /// frame of it. Kind is "" if nothing was finished; null only if SolidWorks couldn't be asked.
+        /// When nothing changed it costs a handful of quick calls into SolidWorks.
         /// </summary>
         public Task<ModelChange?> PollModelChangeAsync() => worker.Run<ModelChange?>(() =>
         {
@@ -198,20 +207,23 @@ namespace Smc.SolidWorks
             try
             {
                 ModelChange? change = null;
+                string? sketch = null;
                 // By path, not attemptDoc: the participant may have closed the part and reopened it.
                 if (c.App.GetOpenDocumentByName(attemptWorkPath) is ModelDoc2 doc)
                 {
-                    var sketch = SketchName(doc.GetActiveSketch2());
+                    sketch = SketchName(doc.GetActiveSketch2());
                     var total = doc.FeatureManager.GetFeatureCount(false);
                     if (total != knownFeatureTotal) change = NewFeatures(doc, total, sketch);
                     if (change == null && openSketch != null && sketch != openSketch)
                         change = new ModelChange("sketch", new[] { openSketch });
                     openSketch = sketch;
                 }
+                change ??= new ModelChange("", Array.Empty<string>());
+                change.OpenSketch = sketch;
+                change.CommandTitle = sketch == null ? RunningCommandTitle(c.App) : null;
                 var opened = NewlyOpenedDocuments(c.App);
                 if (opened.Count > 0)
                 {
-                    change ??= new ModelChange("", Array.Empty<string>());
                     change.OpenedDocuments.AddRange(opened);
                     foreach (var path in opened) Log.Warn("Attempt part: another document was opened: " + path);
                 }
@@ -223,6 +235,27 @@ namespace Smc.SolidWorks
                 return null;
             }
         });
+
+        // The PropertyManager open now (its title, e.g. "Boss-Extrude"), or null. Read-only: nothing
+        // is sent to the dialog, so the participant can't tell.
+        private string? RunningCommandTitle(ISldWorks app)
+        {
+            string? now = null;
+            var id = 0;
+            try
+            {
+                app.GetRunningCommandInfo(out id, out var title, out _);
+                if (!string.IsNullOrWhiteSpace(title)) now = title.Trim();
+            }
+            catch (Exception)
+            {
+                // older or busy SolidWorks: no settings frames, the shots after the fact still come
+            }
+            if (now != lastCommandTitle)
+                Log.Info(now != null ? "Attempt part: PropertyManager open: " + now + " (command " + id + ")" : "Attempt part: PropertyManager closed: " + lastCommandTitle);
+            lastCommandTitle = now;
+            return now;
+        }
 
         // Saved documents open now that weren't at the part's start (each reported once).
         // New, unsaved documents have no path and aren't a concern.
@@ -453,6 +486,13 @@ namespace Smc.SolidWorks
                     }, depth, true, 0);
                     FixtureBuilder.SetMaterial(doc, FixtureSuite.Material);
                     break;
+                case "part1-ui":
+                    // Part 1 the way a participant builds it, for the before-exit and settings shots
+                    // (DESIGN.md 5.4): the sketch stays open a moment, then Boss-Extrude runs through
+                    // its PropertyManager.
+                    UiSketchAndExtrude(c.App, doc);
+                    FixtureBuilder.SetMaterial(doc, FixtureSuite.Material);
+                    break;
                 case "part2":
                     // Fill the 50 mm hole down to 30 mm with a ring.
                     FixtureBuilder.ExtrudeSketch(doc, 0, sm =>
@@ -467,12 +507,86 @@ namespace Smc.SolidWorks
                     c.App.CloseDoc(title);
                     return title;
                 default:
-                    throw new ArgumentException("Unknown robot variant '" + variant + "' (part1, part2, wrong, close).");
+                    throw new ArgumentException("Unknown robot variant '" + variant + "' (part1, part1-ui, part2, wrong, close, peek).");
             }
             int e = 0, w = 0;
             doc.Save3((int)swSaveAsOptions_e.swSaveAsOptions_Silent, ref e, ref w);
             return doc.GetTitle();
         });
+
+        private const int CommandExtrudedBossBase = 8; // swCommands_e.swCommands_ExtrudedBossBase
+        private const int CommandPmOk = -2;            // swCommands_e.swCommands_PmOK
+
+        // Robot: Part 1's plate on the Front plane, sketched and left open for a moment, then
+        // extruded through the Boss-Extrude PropertyManager (opened, left a moment, OK'd), as a
+        // participant would. Dimensions are added only if that doesn't pop up SolidWorks' Modify box
+        // (Tools > Options > General > Input dimension value): the robot never changes options.
+        private static void UiSketchAndExtrude(ISldWorks app, ModelDoc2 doc)
+        {
+            Feature? front = null;
+            for (var f = doc.FirstFeature() as Feature; f != null && front == null; f = f.GetNextFeature() as Feature)
+                if (f.GetTypeName2() == "RefPlane") front = f;
+            doc.ClearSelection2(true);
+            if (front == null || !front.Select2(false, 0)) throw new GradingException("Couldn't select the Front plane.");
+            var sm = doc.SketchManager;
+            sm.InsertSketch(true);
+            object[]? rectangle;
+            SketchSegment? circle;
+            sm.AddToDB = true;
+            try
+            {
+                rectangle = sm.CreateCornerRectangle(-0.1, -0.05, 0, 0.1, 0.05, 0) as object[];
+                circle = sm.CreateCircleByRadius(0, 0, 0, 0.025);
+            }
+            finally
+            {
+                sm.AddToDB = false;
+            }
+            if (!app.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate))
+            {
+                Dimension(doc, rectangle?.ElementAtOrDefault(0) as SketchSegment, 0, 0.075);
+                Dimension(doc, rectangle?.ElementAtOrDefault(1) as SketchSegment, 0.13, 0);
+                Dimension(doc, circle, 0.045, 0.045);
+            }
+            else
+            {
+                Log.Info("Robot: no dimensions (Input dimension value is on, so each would pop up the Modify box)");
+            }
+            doc.ClearSelection2(true);
+            doc.GraphicsRedraw2();
+            System.Threading.Thread.Sleep(1500); // the sketch stays open: the station keeps its newest frame
+            sm.InsertSketch(true);
+            System.Threading.Thread.Sleep(800);
+
+            Feature? sketch = null;
+            for (var f = doc.FirstFeature() as Feature; f != null; f = f.GetNextFeature() as Feature)
+                if (f.GetTypeName2() == "ProfileFeature") sketch = f;
+            doc.ClearSelection2(true);
+            if (sketch == null || !sketch.Select2(false, 0)) throw new GradingException("Couldn't select the new sketch.");
+            if (!app.RunCommand(CommandExtrudedBossBase, "")) throw new GradingException("Boss-Extrude didn't start.");
+            System.Threading.Thread.Sleep(1500); // its PropertyManager stays open, showing the settings and preview
+            app.RunCommand(CommandPmOk, "");
+            System.Threading.Thread.Sleep(500);
+
+            // The dialog used its default depth: set the drawing's 40 mm (an edit, so no new shot).
+            Feature? extrusion = null;
+            for (var f = doc.FirstFeature() as Feature; f != null; f = f.GetNextFeature() as Feature)
+                if (f.GetTypeName2() == "Extrusion") extrusion = f;
+            if (extrusion == null) throw new GradingException("Boss-Extrude made no feature.");
+            if (extrusion.GetDefinition() is ExtrudeFeatureData2 data && data.AccessSelections(doc, null))
+            {
+                data.SetDepth(true, 0.040);
+                if (!extrusion.ModifyDefinition(data, doc, null)) data.ReleaseSelectionAccess();
+            }
+        }
+
+        private static void Dimension(ModelDoc2 doc, SketchSegment? segment, double x, double y)
+        {
+            if (segment == null) return;
+            doc.ClearSelection2(true);
+            if (segment.Select4(false, null)) doc.AddDimension2(x, y, 0);
+            doc.ClearSelection2(true);
+        }
 
         private ModelDoc2 EnsureAttemptDocument(ISldWorks app, out bool reopened)
         {

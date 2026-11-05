@@ -43,10 +43,13 @@ namespace Smc.Core.Attempts
         /// <summary>Contest clock (all parts so far) when it was taken.</summary>
         public long ClockMs { get; set; }
 
-        /// <summary>"sketch" (a sketch was closed), "feature" (new features) or "submit".</summary>
+        /// <summary>
+        /// "sketch" (a sketch just before it was exited, dimensions showing), "settings" (a feature's
+        /// PropertyManager just before OK), "feature" (the feature just made) or "submit".
+        /// </summary>
         public string Kind { get; set; } = "";
 
-        /// <summary>What was finished: "Sketch1", "Boss-Extrude1", "Submitted".</summary>
+        /// <summary>What was finished: "Sketch1", "Boss-Extrude1 (settings)", "Boss-Extrude1", "Submitted".</summary>
         public string Label { get; set; } = "";
 
         /// <summary>The JPEG, relative to the attempt folder (process\0003-feature.jpg), so the folder can move.</summary>

@@ -23,11 +23,32 @@ namespace Smc.App.Station
         private const long JpegQuality = 85;
         private static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
 
+        /// <summary>Held-frame slot: the sketch being edited, kept until it is exited.</summary>
+        public const string SketchSlot = "sketch";
+
+        /// <summary>Held-frame slot: a feature's PropertyManager, kept until the feature appears.</summary>
+        public const string SettingsSlot = "settings";
+
         private readonly string attemptFolder;
         private List<ProcessShot> shots = new List<ProcessShot>();
         private Task pending = Task.CompletedTask;
         private int next = 1;
         private bool warned;
+        private readonly Dictionary<string, HeldFrame> held = new Dictionary<string, HeldFrame>(); // UI thread only
+
+        private sealed class HeldFrame
+        {
+            public HeldFrame(Bitmap image, long clockMs, string key)
+            {
+                Image = image;
+                ClockMs = clockMs;
+                Key = key;
+            }
+
+            public Bitmap Image { get; }
+            public long ClockMs { get; }
+            public string Key { get; }
+        }
 
         public ProcessRecorder(string attemptFolder)
         {
@@ -40,7 +61,85 @@ namespace Smc.App.Station
         {
             var taken = shots;
             shots = new List<ProcessShot>();
+            DropHeld(SketchSlot);
+            DropHeld(SettingsSlot);
             return taken;
+        }
+
+        /// <summary>
+        /// Keeps the newest frame of something still open: a sketch (dimensions showing) or a
+        /// feature's PropertyManager (its settings and preview), in memory only, replacing the
+        /// frame before. <see cref="CommitHeldAsync"/> saves it once the sketch is exited or the
+        /// feature appears; nothing is written otherwise. Screen only: SolidWorks isn't asked to
+        /// render while a command is open, so a locked PC gets the shots after the fact.
+        /// </summary>
+        public Task HoldAsync(IntPtr window, long clockMs, string slot, string key)
+        {
+            pending = HoldAfterAsync(pending, window, clockMs, slot, key);
+            return pending;
+        }
+
+        private async Task HoldAfterAsync(Task before, IntPtr window, long clockMs, string slot, string key)
+        {
+            await before;
+            try
+            {
+                var image = await Task.Run(() => ScreenCapture.Window(window));
+                if (image == null) return;
+                DropHeld(slot);
+                held[slot] = new HeldFrame(image, clockMs, key);
+            }
+            catch (Exception ex)
+            {
+                if (!warned) Log.Warn("Holding a process frame: " + ex.Message);
+                warned = true;
+            }
+        }
+
+        /// <summary>The key of the frame held in a slot (the sketch name, the PropertyManager title), or null.</summary>
+        public string? HeldKey(string slot) => held.TryGetValue(slot, out var h) ? h.Key : null;
+
+        /// <summary>
+        /// Saves the frame held in <paramref name="slot"/> as a shot, at the contest clock it was taken.
+        /// False if none is held. <paramref name="label"/> defaults to the frame's key.
+        /// </summary>
+        public Task<bool> CommitHeldAsync(string slot, string kind, string? label = null)
+        {
+            var task = CommitAfterAsync(pending, slot, kind, label);
+            pending = task;
+            return task;
+        }
+
+        private async Task<bool> CommitAfterAsync(Task before, string slot, string kind, string? label)
+        {
+            await before;
+            if (!held.TryGetValue(slot, out var frame)) return false;
+            held.Remove(slot);
+            using (frame.Image)
+            {
+                if (shots.Count >= MaxShotsPerPart) return false;
+                var file = Path.Combine(FolderName, (next++).ToString("0000", CultureInfo.InvariantCulture) + "-" + kind + ".jpg");
+                try
+                {
+                    await Task.Run(() => SaveJpeg(frame.Image, Path.Combine(attemptFolder, file)));
+                    shots.Add(new ProcessShot { ClockMs = frame.ClockMs, Kind = kind, Label = label ?? frame.Key, File = file, Source = "screen" });
+                    Log.Info(string.Format(CultureInfo.InvariantCulture, "Process shot {0} at {1} ms (screen, held): {2}", file, frame.ClockMs, label ?? frame.Key));
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("Process shot " + file + ": " + ex.Message);
+                    return false;
+                }
+            }
+        }
+
+        /// <summary>Forgets the frame held in a slot (the PropertyManager was cancelled, the part ended).</summary>
+        public void DropHeld(string slot)
+        {
+            if (!held.TryGetValue(slot, out var frame)) return;
+            held.Remove(slot);
+            frame.Image.Dispose();
         }
 
         /// <summary>Completes when no shot is being saved.</summary>

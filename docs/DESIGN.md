@@ -400,13 +400,47 @@ half-finished command can't block the save. The participant is told
 this on the Ready screen. The exact API calls are a Milestone 2 spike
 (section 16).
 
-### 5.4 Process shots and video [Agreed 2026-11-04]
+### 5.4 Process shots and video [Agreed 2026-11-04; shot timing agreed 2026-11-05]
 
-The station silently screenshots SolidWorks each time the participant
-finishes a sketch or adds a feature, and once more at Submit. After the
-attempt it turns the shots into a short video of how the part was built.
-Nothing is shown or played to the participant while they model. The
-event's `recordProcess` (default true) turns this off.
+The station silently screenshots SolidWorks as the participant builds the
+part, and once more at Submit:
+- each **sketch as it was just before it was exited**, with its
+  dimensions showing;
+- each **feature's PropertyManager just before OK**, showing its settings
+  and preview (kind `settings`, labelled "Boss-Extrude1 (settings)");
+- each **feature immediately after it was applied**.
+
+After the attempt the station turns the shots into a short video of how
+the part was built. Nothing is shown or played to the participant while
+they model. The event's `recordProcess` (default true) turns this off.
+
+**Held frames.** The station can't know the instant before the
+participant exits a sketch or clicks OK. So while a sketch or a
+PropertyManager is open, it keeps the newest frame of the screen in
+memory and replaces it at every poll. It saves that frame once the
+sketch is no longer open, or once the new feature appears.
+- **What is open:** each poll also reads the open sketch
+  (`GetActiveSketch2`) and the open PropertyManager's title
+  (`ISldWorks.GetRunningCommandInfo`). Both are read-only, so the dialog
+  is never touched.
+- **Poll rate:** while either is open, polling runs every 250 ms instead
+  of 500 ms. The frame kept is therefore at most about a quarter second
+  older than the exit or the OK. A dimension added in that last moment
+  can be missing.
+- **Sketch closed between polls:** with no frame of it held, the sketch
+  is shot just after it was exited, as before.
+- **Dialog cancelled:** a PropertyManager that closes without making a
+  feature (Cancel, or a dialog that isn't a feature) has its frame
+  dropped after two polls.
+- **Submit:** a sketch still open at Submit keeps its last frame.
+- **Locked screen:** held frames come from the screen only; SolidWorks
+  isn't asked to render while a command is open. When the screen can't
+  be read, the shots after the fact (`view`) remain.
+- **Rules:** the decisions per poll are a pure function
+  (`ProcessShotRules.Plan` in `Smc.Core`) with unit tests for each case:
+  sketch exit, a sketch closed between polls, a sketch straight into a
+  feature, a cancelled dialog, a feature seen one poll late, a pinned
+  dialog, and switching sketches.
 
 **Detecting a finished step.** While the clock runs, the station asks
 SolidWorks every 500 ms (`SwSession.PollModelChangeAsync`) for:
@@ -420,9 +454,10 @@ is only read when the count changes, and new features are found by
 when each part starts, so Part 1's features don't count again in Part 2.
 - A sketch counts when it is **closed**: the open sketch at the last poll
   is no longer open, or a new sketch appeared and was closed between
-  polls.
-- Any other new feature counts at once. Its sketches are absorbed, so
-  the shot is labelled with the feature ("Boss-Extrude1").
+  polls. Its shot is the held frame from while it was open (above).
+- Any other new feature counts at once: its settings frame, then a shot
+  of the result. Sketches absorbed into it between polls get no shot of
+  their own, so the shot is labelled with the feature ("Boss-Extrude1").
 - Tree folders, lights, the origin and the like are ignored.
 - Edits to existing features and deletions take no shot; Submit's shot
   shows the final state.
@@ -1194,6 +1229,35 @@ Observations:
   itself forward. Not changed.
 - SolidWorks' Recent Folders list on the dev PC now holds about 24
   contest test folders. This is the known gap in section 8.
+
+**Process shots before exit and before OK (2026-11-05).** Sketches are
+now shot just before they are exited, and features as their
+PropertyManager just before OK and then just after (5.4).
+- Unit tests: 119 pass, 8 of them new for the rules.
+- A new robot variant, `robot part1-ui`, sketches Part 1 and leaves the
+  sketch open for a moment. It then runs Boss-Extrude through its real
+  PropertyManager (`RunCommand` 8, then `swCommands_PmOK`) and sets the
+  depth afterwards.
+- The new end-to-end scenario `shots` passed twice. Una's Part 1 shots
+  were the sketch before exit, then "Boss-Extrude1 (settings)", then
+  Boss-Extrude1, then Submit, all from the screen and in clock order.
+  - The sketch shot shows sketch mode ("Editing Sketch1", the
+    confirmation corner).
+  - The settings shot shows the Boss-Extrude PropertyManager with its
+    depth and the preview.
+  - The station logged "PropertyManager open: Boss-Extrude (command 8)".
+- The robot adds no dimensions on the dev PC. Its "Input dimension
+  value" option is on, so each dimension would open the Modify box, and
+  the robot never changes options. Dimensions in sketch shots still need
+  a check by hand.
+- The main scenario still passes on a fresh sealed copy
+  (`sample-regress`).
+  - One run's station took 58 s to exit after "Station closed", in WPF's
+    window teardown after the app's own shutdown had finished. Other runs
+    exited in 0.1 s, so this wasn't reproduced; the UI Automation test
+    client is the likely cause.
+  - One earlier run's Submit click went unanswered. That wasn't
+    reproduced either.
 
 ---
 

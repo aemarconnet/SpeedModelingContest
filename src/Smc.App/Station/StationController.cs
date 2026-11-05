@@ -58,8 +58,11 @@ namespace Smc.App.Station
         private readonly Stopwatch usePoll = new Stopwatch();
 
         private const int ModelPollMs = 500;
+        private const int ModelPollFastMs = 250;  // while a sketch or PropertyManager is open: its held frame stays fresh
         private ProcessRecorder? recorder;   // silent process shots (DESIGN.md 5.4); null when the event turns them off
         private bool pollingModel;
+        private bool fastPoll;
+        private int settingsGrace;
         private readonly Stopwatch modelPoll = new Stopwatch();
         private Task videoTask = Task.CompletedTask;
 
@@ -350,6 +353,8 @@ namespace Smc.App.Station
             clock.Start();
             tick.Start();
             modelPoll.Restart();
+            fastPoll = false;
+            settingsGrace = 0;
             WindowDocking.SideBySide(window, swFrame, station.DrawingWidthPct / 100.0);
             OnTick();
         }
@@ -381,7 +386,7 @@ namespace Smc.App.Station
             }
             modeling.UpdateClock(ContestClock.Format(clock.Elapsed), remaining.HasValue ? ContestClock.Format(remaining.Value).Split('.')[0] : null, warn);
 
-            if (!pollingModel && !submitting && modelPoll.ElapsedMilliseconds >= ModelPollMs)
+            if (!pollingModel && !submitting && modelPoll.ElapsedMilliseconds >= (fastPoll ? ModelPollFastMs : ModelPollMs))
             {
                 pollingModel = true;
                 modelPoll.Restart();
@@ -390,8 +395,12 @@ namespace Smc.App.Station
         }
 
         // Watches the participant's SolidWorks while the clock runs: other documents opened go in
-        // the integrity record (DESIGN.md 8), and each finished sketch or feature gets a silent
-        // process shot (DESIGN.md 5.4). Nothing shows on screen; a failure is logged and the contest goes on.
+        // the integrity record (DESIGN.md 8), and the build gets silent process shots (DESIGN.md 5.4):
+        // - each sketch as it was just before it was exited, dimensions showing;
+        // - each feature's PropertyManager just before OK (its settings), then the feature itself.
+        // While a sketch or PropertyManager is open, the newest frame of it is held in memory and
+        // polling is faster, so the frame kept is at most a quarter second old. Nothing shows on
+        // screen; a failure is logged and the contest goes on.
         private async Task PollModelAsync()
         {
             try
@@ -400,8 +409,39 @@ namespace Smc.App.Station
                 var change = await sw.PollModelChangeAsync();
                 if (change == null) return;
                 if (change.OpenedDocuments.Count > 0 && attempt != null) openedDocuments.AddRange(change.OpenedDocuments);
-                if (!change.IsModeling || recorder == null || submitting || !clock.IsRunning || part != stageIndex) return;
-                await recorder.CaptureAsync(swFrame, (long)clock.Elapsed.TotalMilliseconds, change.Kind, string.Join(", ", change.Names), sw.SaveViewImageAsync);
+                if (recorder == null || submitting || !clock.IsRunning || part != stageIndex) return;
+                var now = (long)clock.Elapsed.TotalMilliseconds;
+                var names = string.Join(", ", change.Names);
+                var steps = ProcessShotRules.Plan(change.Kind, change.Names.ToList(), change.OpenSketch, change.CommandTitle,
+                    recorder.HeldKey(ProcessRecorder.SketchSlot), ref settingsGrace);
+                foreach (var step in steps)
+                {
+                    switch (step)
+                    {
+                        case ShotStep.CommitSketch:
+                            await recorder.CommitHeldAsync(ProcessRecorder.SketchSlot, "sketch");
+                            break;
+                        case ShotStep.CaptureSketch:
+                            await recorder.CaptureAsync(swFrame, now, "sketch", names, sw.SaveViewImageAsync);
+                            break;
+                        case ShotStep.CommitSettings:
+                            await recorder.CommitHeldAsync(ProcessRecorder.SettingsSlot, "settings", names + " (settings)");
+                            break;
+                        case ShotStep.CaptureFeature:
+                            await recorder.CaptureAsync(swFrame, now, "feature", names, sw.SaveViewImageAsync);
+                            break;
+                        case ShotStep.HoldSketch:
+                            await recorder.HoldAsync(swFrame, now, ProcessRecorder.SketchSlot, change.OpenSketch!);
+                            break;
+                        case ShotStep.HoldSettings:
+                            await recorder.HoldAsync(swFrame, now, ProcessRecorder.SettingsSlot, change.CommandTitle!);
+                            break;
+                        case ShotStep.DropSettings:
+                            recorder.DropHeld(ProcessRecorder.SettingsSlot);
+                            break;
+                    }
+                }
+                fastPoll = change.OpenSketch != null || change.CommandTitle != null;
             }
             catch (Exception ex)
             {
@@ -438,6 +478,8 @@ namespace Smc.App.Station
             if (recorder != null)
             {
                 await recorder.IdleAsync();
+                await recorder.CommitHeldAsync(ProcessRecorder.SketchSlot, "sketch"); // still open: Submit closes it
+                recorder.DropHeld(ProcessRecorder.SettingsSlot);
                 await recorder.CaptureAsync(swFrame, (long)clock.Elapsed.TotalMilliseconds, "submit", auto ? "Time's up" : "Submitted", sw.SaveViewImageAsync);
             }
 

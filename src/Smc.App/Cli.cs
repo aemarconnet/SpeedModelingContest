@@ -81,7 +81,7 @@ namespace Smc.App
             Console.WriteLine("  SpeedModelingContest.exe grade --key <key.SLDPRT> --part <part.SLDPRT> [--overlay-dir <folder>] [--no-overlay] [--out report.json] [--keep-open]");
             Console.WriteLine("  SpeedModelingContest.exe test-grading <fixturesFolder> [--rebuild] [--no-overlay-files] [--out report.json] [--keep-open]");
             Console.WriteLine("  SpeedModelingContest.exe make-sample-event [eventsFolder] [--keep-open]");
-            Console.WriteLine("  SpeedModelingContest.exe robot part1|part2|wrong|close|peek --doc <work.SLDPRT> [--open <file>]   (test hook: models into, or closes, that open part; peek opens another file)");
+            Console.WriteLine("  SpeedModelingContest.exe robot part1|part1-ui|part2|wrong|close|peek --doc <work.SLDPRT> [--open <file>]   (test hook: models into, or closes, that open part; part1-ui uses a real Boss-Extrude PropertyManager; peek opens another file)");
             Console.WriteLine("  SpeedModelingContest.exe recent-files                (SolidWorks' Recent Documents list)");
             Console.WriteLine("  SpeedModelingContest.exe open-docs                   (documents open in SolidWorks, as the integrity check sees them)");
             Console.WriteLine("  SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--password-file <file>] [--out video.mp4]   (rebuilds the process video from its shots)");
