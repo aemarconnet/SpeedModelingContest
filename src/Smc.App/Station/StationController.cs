@@ -36,8 +36,9 @@ namespace Smc.App.Station
         private readonly HashSet<int> warned = new HashSet<int>();
 
         private StationConfig station = new StationConfig();
-        private EventConfig? ev;
+        private EventPackage? package;   // the event; a sealed one holds its keys in memory once unlocked (DESIGN.md 4.2)
         private AttemptStore? store;
+        private readonly List<string> openedDocuments = new List<string>(); // opened in SolidWorks during the current part (DESIGN.md 8)
         private Entrant? pending;
         private Attempt? attempt;
         private int stageIndex;
@@ -72,7 +73,7 @@ namespace Smc.App.Station
             window.Closed += (s, e) => Shutdown();
         }
 
-        private EventConfig Event => ev ?? throw new InvalidOperationException("No event loaded.");
+        private EventConfig Event => package?.Config ?? throw new InvalidOperationException("No event loaded.");
         private AttemptStore Store => store ?? throw new InvalidOperationException("No event loaded.");
         private string StageTitle(int i) => Event.Stages[i].Title.Length > 0 ? Event.Stages[i].Title : "Part " + (i + 1);
         private static string Countdown(int seconds) => string.Format(CultureInfo.InvariantCulture, "{0}:{1:00}", seconds / 60, seconds % 60);
@@ -85,25 +86,90 @@ namespace Smc.App.Station
             try
             {
                 station = StationConfig.Load(AppFolder)
-                    ?? throw new InvalidDataException("No " + StationConfig.FileName + " beside the app. Create one with \"SpeedModelingContest.exe make-sample-event\", or write {\"stationId\": \"S1\", \"event\": \"events\\\\<your event>\"}.");
-                ev = EventConfig.Load(station.EventFolder(AppFolder));
-                store = new AttemptStore(Path.Combine(AppFolder, "data", ev.EventId));
-                window.Title = "Speed Modeling Contest · " + ev.Name;
-                Log.Info("Station " + station.StationId + " event " + ev.EventId + " (" + ev.Stages.Count + " stage(s))");
-
-                window.Show(Screens.Message("Preparing the station",
-                    "Starting SolidWorks and checking the answer key" + (ev.Stages.Count > 1 ? "s" : "") + ". This can take a minute."));
-                var keys = ev.Stages.Select(s => Event.Resolve(s.Key)).ToList();
-                var info = await sw.PrepareEventAsync(keys, selfTest: true, ev.Integrity.ForbiddenFeatureTypes);
-                Log.Info("Station ready on " + info.Display);
-                ShowIdle();
+                    ?? throw new InvalidDataException("No " + StationConfig.FileName + " beside the app. Prepare an event, or create a sample one with \"SpeedModelingContest.exe make-sample-event\".");
+                var folder = station.EventFolder(AppFolder);
+                // Keep an unlocked event across "Try again", unless station.json now names another one.
+                if (package == null || !string.Equals(package.Config.Folder, folder, StringComparison.OrdinalIgnoreCase))
+                {
+                    package = null;
+                    package = EventPackage.Load(folder);
+                    store = new AttemptStore(Path.Combine(AppFolder, "data", Event.EventId));
+                    window.Title = "Speed Modeling Contest · " + Event.Name;
+                    Log.Info("Station " + station.StationId + " event " + Event.EventId + " (" + Event.Stages.Count + " stage(s), " + (package.IsSealed ? "sealed" : "NOT sealed") + ")");
+                    var swept = TempKeyFiles.SweepLeftovers();
+                    if (swept > 0) Log.Warn("Removed " + swept + " decrypted-key folder(s) left by an earlier crash");
+                }
+                if (!package.IsUnlocked)
+                {
+                    ShowUnlock();
+                    return;
+                }
+                await LoadKeysAsync();
             }
             catch (Exception ex)
             {
                 Log.Error("Station startup failed", ex);
                 window.Show(Screens.Message("The station isn't ready", ex.Message,
-                    ("Try again", () => _ = StartAsync(), true), ("Quit", () => window.Close(), false)));
+                    ("Try again", () => _ = StartAsync(), true), ("Prepare an event", OpenPrepare, false), ("Quit", () => window.Close(), false)));
             }
+        }
+
+        // A sealed event: staff type the password once; the derived keys stay in memory only.
+        private void ShowUnlock()
+        {
+            var parts = Event.Stages.Count == 1 ? "1 part" : Event.Stages.Count + " parts";
+            window.Show(Screens.Unlock(Event.Name,
+                "The drawings and answer keys (" + parts + ") are sealed. The station checks every file and starts SolidWorks once it is unlocked.",
+                async typed =>
+                {
+                    var p = package!;
+                    try
+                    {
+                        if (!await Task.Run(() => p.Unlock(typed))) return "That isn't this event's password.";
+                    }
+                    catch (Exception ex) when (ex is Smc.Core.Sealing.SealException || ex is IOException || ex is InvalidDataException || ex is Newtonsoft.Json.JsonException)
+                    {
+                        Log.Error("Unlocking the event failed", ex);
+                        return ex.Message;
+                    }
+                    Log.Info("Event unlocked (prepared " + p.Secrets!.PreparedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) + " with " + p.Secrets.PreparedWith + ")");
+                    _ = StartAsync();
+                    return null;
+                },
+                () => window.Close()));
+        }
+
+        private async Task LoadKeysAsync()
+        {
+            window.Show(Screens.Message("Preparing the station",
+                "Starting SolidWorks and checking the answer key" + (Event.Stages.Count > 1 ? "s" : "") + ". This can take a minute."));
+            EventKeys loaded;
+            // A sealed event's keys are decrypted to a temp folder only while SolidWorks loads them.
+            var files = TempKeyFiles.Write(package!);
+            try
+            {
+                loaded = await sw.PrepareEventAsync(files.Paths.ToList(), selfTest: true, Event.Integrity.ForbiddenFeatureTypes);
+            }
+            finally
+            {
+                await Task.Run(() => files.Dispose());
+            }
+            Log.Info("Station ready on " + loaded.Connection.Display);
+            var secrets = package!.Secrets;
+            for (var i = 0; secrets != null && i < loaded.Keys.Count && i < secrets.Stages.Count; i++)
+            {
+                var problems = KeyMetrics.Compare(secrets.Stages[i], Prepare.EventPreparer.Metrics(loaded.Keys[i]));
+                if (problems.Count > 0)
+                    Log.Warn("Key " + (i + 1) + " measures differently on this PC than when the event was prepared (" + secrets.PreparedWith + "): " + string.Join("; ", problems));
+            }
+            ShowIdle();
+        }
+
+        private void OpenPrepare()
+        {
+            var prepare = new Prepare.PrepareEventWindow { Owner = window };
+            prepare.ShowDialog();
+            if (prepare.StationChanged) _ = StartAsync();
         }
 
         // ---------------------------------------------------------------- participant flow
@@ -161,6 +227,7 @@ namespace Smc.App.Station
                 var work = Path.Combine(Store.FolderFor(attempt.AttemptId), "work.SLDPRT");
                 await sw.StartPartAsync(Event.TemplatePath, attempt.AttemptId, work);
                 recorder = Event.RecordProcess ? new ProcessRecorder(Store.FolderFor(attempt.AttemptId)) : null;
+                openedDocuments.Clear();
                 clock.Reset();
                 warned.Clear();
                 stageIndex = 0;
@@ -190,7 +257,7 @@ namespace Smc.App.Station
             brainstormEndedBy = "";
             modeling = new ModelingScreen(Event.Name, a.Entrant.Name, stageText);
             window.Show(modeling);
-            await modeling.Viewer.ShowAsync(File.ReadAllBytes(Event.Resolve(stage.Drawing)));
+            await modeling.Viewer.ShowAsync(package!.ReadDrawing(stageIndex)); // decrypted in memory only
 
             swFrame = new IntPtr(await sw.GetFrameHandleAsync());
             await sw.ActivateAttemptPartAsync();
@@ -314,7 +381,7 @@ namespace Smc.App.Station
             }
             modeling.UpdateClock(ContestClock.Format(clock.Elapsed), remaining.HasValue ? ContestClock.Format(remaining.Value).Split('.')[0] : null, warn);
 
-            if (recorder != null && !pollingModel && !submitting && modelPoll.ElapsedMilliseconds >= ModelPollMs)
+            if (!pollingModel && !submitting && modelPoll.ElapsedMilliseconds >= ModelPollMs)
             {
                 pollingModel = true;
                 modelPoll.Restart();
@@ -322,15 +389,18 @@ namespace Smc.App.Station
             }
         }
 
-        // Silent process shots (DESIGN.md 5.4): a sketch closed or a feature added in SolidWorks.
-        // Nothing shows on screen; a failure is logged and the contest goes on.
+        // Watches the participant's SolidWorks while the clock runs: other documents opened go in
+        // the integrity record (DESIGN.md 8), and each finished sketch or feature gets a silent
+        // process shot (DESIGN.md 5.4). Nothing shows on screen; a failure is logged and the contest goes on.
         private async Task PollModelAsync()
         {
             try
             {
                 var part = stageIndex;
                 var change = await sw.PollModelChangeAsync();
-                if (change == null || recorder == null || submitting || !clock.IsRunning || part != stageIndex) return;
+                if (change == null) return;
+                if (change.OpenedDocuments.Count > 0 && attempt != null) openedDocuments.AddRange(change.OpenedDocuments);
+                if (!change.IsModeling || recorder == null || submitting || !clock.IsRunning || part != stageIndex) return;
                 await recorder.CaptureAsync(swFrame, (long)clock.Elapsed.TotalMilliseconds, change.Kind, string.Join(", ", change.Names), sw.SaveViewImageAsync);
             }
             catch (Exception ex)
@@ -410,6 +480,12 @@ namespace Smc.App.Station
                     Shots = recorder?.TakePart() ?? new List<ProcessShot>(),
                 };
             }
+            // Other documents opened in SolidWorks during this part (DESIGN.md 8): another
+            // entrant's part, an overlay or a key is hard; anything else is for staff to judge.
+            var (openedHard, openedSoft) = IntegrityChecks.OpenedDocuments(openedDocuments, AppFolder);
+            record.IntegrityHard.AddRange(openedHard);
+            record.IntegritySoft.AddRange(openedSoft);
+            openedDocuments.Clear();
             a.Stages.Add(record);
             Store.Save(a);
 
@@ -459,7 +535,13 @@ namespace Smc.App.Station
                 Reason = r.Verdict.Reason,
                 NeedsReview = r.Verdict.NeedsReview,
                 Notes = r.Notes.ToList(),
-                Features = r.Features.Features.Select(f => new FeatureEntry { Name = f.Name, Type = f.Type, Created = f.Created }).ToList(),
+                Features = r.Features.Features.Select(f => new FeatureEntry
+                {
+                    Name = f.Name,
+                    Type = f.Type,
+                    Created = f.Created,
+                    Template = sub.TemplateFeatures.Contains(f.Name) || SwSession.IsTreeItem(f.Type),
+                }).ToList(),
                 Shots = recorder?.TakePart() ?? new List<ProcessShot>(),
                 PartFile = r.PartFile,
                 OverlayImage = r.OverlayImage ?? "",
@@ -471,6 +553,12 @@ namespace Smc.App.Station
             record.IntegrityHard.AddRange(r.Features.Forbidden.Select(f => "forbidden feature " + f));
             record.IntegrityHard.AddRange(r.Features.ExternalReferences.Select(x => "external reference " + x));
             if (!sub.AttemptIdMatches) record.IntegrityHard.Add("not the part the contest app created");
+
+            // Soft: features SolidWorks dates before the attempt started (DESIGN.md 8), e.g. a
+            // part built beforehand and given this attempt's ID.
+            record.IntegritySoft.AddRange(IntegrityChecks.CreatedBeforeStart(record.Features, attempt!.StartedUtc.ToLocalTime(), CultureInfo.CurrentCulture, out var unreadable));
+            if (unreadable > 0)
+                Log.Warn(unreadable + " feature date(s) couldn't be read, e.g. '" + record.Features.First(f => !f.Template && f.Created.Length > 0 && !IntegrityChecks.TryParseCreated(f.Created, CultureInfo.CurrentCulture, out _)).Created + "'");
             return record;
         }
 
@@ -515,7 +603,7 @@ namespace Smc.App.Station
             var eventName = Event.Name;
             try
             {
-                await Video.ProcessVideo.MakeAsync(Video.ProcessVideo.Describe(a, Event), Store.FolderFor(a.AttemptId), path).ConfigureAwait(false);
+                await Video.ProcessVideo.MakeAsync(Video.ProcessVideo.Describe(a, Event, package!.ReadDrawing), Store.FolderFor(a.AttemptId), path).ConfigureAwait(false);
                 a.ProcessVideo = path;
                 Store.Save(a);
                 File.Copy(path, Store.SubmissionPath(a.Entrant.Name, eventName, "process video", ".mp4"));
@@ -574,19 +662,30 @@ namespace Smc.App.Station
 
         // ---------------------------------------------------------------- staff keys and shutdown
 
+        // On a sealed event, staff actions need the event password (DESIGN.md 13): a participant
+        // mustn't be able to quit to the desktop, open diagnostics or abort.
+        private Task<bool> StaffAsync(string title, string okText)
+        {
+            var p = package;
+            if (p == null || !p.IsSealed || !p.IsUnlocked) return Task.FromResult(true);
+            return window.AskPasswordAsync(title, "Staff only: enter the event password.", okText, typed => Task.Run(() => p.CheckPassword(typed)));
+        }
+
         private async void OnStaffKey(Key key)
         {
+            if (window.IsAskingPassword) return;
             switch (key)
             {
                 case Key.Q:
-                    window.Close();
+                    window.Close(); // CanClose asks for the password
                     break;
                 case Key.D:
-                    new MainWindow().Show();
+                    if (await StaffAsync("Open diagnostics", "Open diagnostics")) new MainWindow().Show();
                     break;
                 case Key.X:
                     if (attempt == null || submitting) return;
                     if (!await window.ConfirmAsync("Abort this attempt?", "Staff only. The attempt is recorded as aborted and the part is closed without grading.", "Abort attempt", "Keep going")) return;
+                    if (!await StaffAsync("Abort this attempt", "Abort attempt") || attempt == null || submitting) return;
                     clock.Pause();
                     tick.Stop();
                     inBrainstorm = false;
@@ -611,8 +710,20 @@ namespace Smc.App.Station
                 window.ShowToast("An attempt is in progress. Abort it first (Ctrl+Shift+X).");
                 return false;
             }
+            if (package != null && package.IsSealed && package.IsUnlocked)
+            {
+                if (!window.IsAskingPassword) _ = QuitWithPasswordAsync();
+                return false;
+            }
             shuttingDown = true;
             return true;
+        }
+
+        private async Task QuitWithPasswordAsync()
+        {
+            if (!await StaffAsync("Quit the station", "Quit") || attempt != null) return;
+            shuttingDown = true;
+            window.Close();
         }
 
         private void Shutdown()

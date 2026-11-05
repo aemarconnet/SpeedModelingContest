@@ -83,7 +83,9 @@ namespace Smc.SolidWorks.Grading
                 {
                     if (File.Exists(partPath)) File.Delete(partPath);
                     int errors = 0, warnings = 0;
-                    doc.Extension.SaveAs(partPath, 0, (int)swSaveAsOptions_e.swSaveAsOptions_Silent, null, ref errors, ref warnings);
+                    // As a copy: a plain SaveAs puts the file on SolidWorks' Recent Documents list,
+                    // and this part holds the key's bodies (DESIGN.md 8).
+                    doc.Extension.SaveAs(partPath, 0, (int)(swSaveAsOptions_e.swSaveAsOptions_Silent | swSaveAsOptions_e.swSaveAsOptions_Copy), null, ref errors, ref warnings);
                     if (!File.Exists(partPath)) notes.Add("overlay part not saved (error " + errors + ")");
                 }
             }

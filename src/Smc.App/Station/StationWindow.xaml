@@ -27,6 +27,23 @@
             </Border>
         </Grid>
 
+        <!-- Staff password (DESIGN.md 13): quitting, aborting and diagnostics on a sealed event. -->
+        <Grid x:Name="PasswordLayer" Grid.RowSpan="2" Visibility="Collapsed" Background="#99141518">
+            <Border Style="{StaticResource Card}" MaxWidth="520" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24">
+                <StackPanel>
+                    <TextBlock x:Name="PasswordTitle" Style="{StaticResource Title}" FontSize="26" />
+                    <TextBlock x:Name="PasswordText" Style="{StaticResource Body}" Margin="0,12,0,16" />
+                    <PasswordBox x:Name="PasswordInput" FontSize="20" Padding="8,6" BorderBrush="{StaticResource LineBrush}"
+                                 AutomationProperties.Name="Staff password" KeyDown="PasswordInput_KeyDown" />
+                    <TextBlock x:Name="PasswordError" Foreground="{StaticResource DangerBrush}" FontSize="16" Margin="0,8,0,0" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Margin="0,20,0,0">
+                        <Button x:Name="PasswordOk" Style="{StaticResource ActionButton}" Click="PasswordOk_Click" />
+                        <Button x:Name="PasswordCancel" Content="Cancel" Style="{StaticResource QuietButton}" Click="PasswordCancel_Click" IsCancel="True" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
         <!-- Short notices, e.g. time warnings. -->
         <Border x:Name="Toast" Grid.Row="1" Visibility="Collapsed" Background="{StaticResource WarnBrush}" CornerRadius="6"
                 Padding="20,12" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Bottom" IsHitTestVisible="False">

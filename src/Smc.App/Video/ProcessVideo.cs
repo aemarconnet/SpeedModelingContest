@@ -49,7 +49,9 @@ namespace Smc.App.Video
     internal sealed class ProcessVideoPart
     {
         public string Title { get; set; } = "";
-        public string? DrawingPdf { get; set; }
+
+        /// <summary>The part's drawing (PDF bytes, decrypted in memory for a sealed event); null for none.</summary>
+        public byte[]? Drawing { get; set; }
         public long StartClockMs { get; set; }
         public List<ProcessShot> Shots { get; set; } = new List<ProcessShot>();
     }
@@ -69,7 +71,12 @@ namespace Smc.App.Video
         private const int MaxWidth = 1280;
         private const int BitsPerSecond = 2_500_000;
 
-        public static ProcessVideoInput Describe(Attempt a, EventConfig? ev)
+        /// <summary>
+        /// The video's content for attempt <paramref name="a"/>. <paramref name="drawing"/> gives a
+        /// part's PDF by index (an unlocked event's <see cref="EventPackage.ReadDrawing"/>); without
+        /// it the video has no drawing cards.
+        /// </summary>
+        public static ProcessVideoInput Describe(Attempt a, EventConfig? ev, Func<int, byte[]>? drawing)
         {
             string Title(int i) => ev != null && i >= 0 && i < ev.Stages.Count && ev.Stages[i].Title.Length > 0 ? ev.Stages[i].Title : "Part " + (i + 1);
             var input = new ProcessVideoInput
@@ -87,11 +94,16 @@ namespace Smc.App.Video
             foreach (var s in a.Stages)
             {
                 var i = s.Index - 1;
-                var pdf = ev != null && i >= 0 && i < ev.Stages.Count ? ev.Resolve(ev.Stages[i].Drawing) : null;
+                byte[]? pdf = null;
+                if (drawing != null && ev != null && i >= 0 && i < ev.Stages.Count)
+                {
+                    try { pdf = drawing(i); }
+                    catch (Exception ex) { Log.Warn("Process video: no drawing for part " + (i + 1) + ": " + ex.Message); }
+                }
                 input.Parts.Add(new ProcessVideoPart
                 {
                     Title = s.Title.Length > 0 ? s.Title : Title(i),
-                    DrawingPdf = pdf != null && File.Exists(pdf) ? pdf : null,
+                    Drawing = pdf,
                     StartClockMs = start,
                     Shots = s.Shots,
                 });
@@ -141,7 +153,7 @@ namespace Smc.App.Video
             var width = Math.Max(MinWidth, Math.Min(MaxWidth, (int)Math.Round(ContentHeight * aspect / 16) * 16));
             var canvas = new Canvas(width, ContentHeight, BarHeight, palette);
 
-            var drawings = input.Parts.Select(p => RenderDrawing(p.DrawingPdf, width - 48, ContentHeight - 48)).ToList();
+            var drawings = input.Parts.Select(p => RenderDrawing(p.Drawing, width - 48, ContentHeight - 48)).ToList();
             try
             {
                 var plan = VideoPlan.Layout(input.Parts.Select(p => p.Shots.Count).ToList(), p => drawings[p] != null);
@@ -225,12 +237,12 @@ namespace Smc.App.Video
         }
 
         // The part's drawing (first sheet), sized to fit the frame; null if there is none or it can't be read.
-        private static Bitmap? RenderDrawing(string? pdf, int maxWidth, int maxHeight)
+        private static Bitmap? RenderDrawing(byte[]? pdf, int maxWidth, int maxHeight)
         {
             if (pdf == null) return null;
             try
             {
-                using (var drawing = PdfDrawing.Load(File.ReadAllBytes(pdf)))
+                using (var drawing = PdfDrawing.Load(pdf))
                 {
                     var (w, h) = drawing.PageSize(0);
                     var widthPx = (int)Math.Floor(Math.Min(maxWidth, maxHeight * w / h));
@@ -244,7 +256,7 @@ namespace Smc.App.Video
             }
             catch (Exception ex)
             {
-                Log.Warn("Process video: couldn't render the drawing " + pdf + ": " + ex.Message);
+                Log.Warn("Process video: couldn't render a drawing: " + ex.Message);
                 return null;
             }
         }

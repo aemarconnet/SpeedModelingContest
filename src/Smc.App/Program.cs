@@ -9,15 +9,18 @@ namespace Smc.App
     {
         /// <summary>
         /// No arguments: the contest station. "--diagnostics": the M0 diagnostics window.
-        /// Anything else: a command-line verb (Cli).
+        /// "prepare [plainEventFolder]": the Prepare Event window. Anything else: a
+        /// command-line verb (Cli).
         /// </summary>
         [STAThread]
         private static int Main(string[] args)
         {
-            var diagnostics = args.Length > 0 && string.Equals(args[0], "--diagnostics", StringComparison.OrdinalIgnoreCase);
-            if (args.Length > 0 && !diagnostics) return Cli.Run(args);
+            var verb = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+            var diagnostics = verb == "--diagnostics";
+            var prepare = verb == "prepare";
+            if (args.Length > 0 && !diagnostics && !prepare) return Cli.Run(args);
 
-            Log.Info("UI start (" + (diagnostics ? "diagnostics" : "station") + "), version " + AppInfo.Version);
+            Log.Info("UI start (" + (diagnostics ? "diagnostics" : prepare ? "prepare event" : "station") + "), version " + AppInfo.Version);
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
                 Log.Error("Unhandled exception", e.ExceptionObject as Exception);
 
@@ -27,6 +30,10 @@ namespace Smc.App
             if (diagnostics)
             {
                 code = app.Run(new MainWindow());
+            }
+            else if (prepare)
+            {
+                code = app.Run(new Prepare.PrepareEventWindow(args.Length > 1 ? System.IO.Path.GetFullPath(args[1]) : null));
             }
             else
             {

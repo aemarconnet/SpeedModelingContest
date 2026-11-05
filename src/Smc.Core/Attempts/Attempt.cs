@@ -26,7 +26,12 @@ namespace Smc.Core.Attempts
     {
         public string Name { get; set; } = "";
         public string Type { get; set; } = "";
+
+        /// <summary>SolidWorks' DateCreated, in the PC's own date format.</summary>
         public string Created { get; set; } = "";
+
+        /// <summary>Came with the part template (planes, origin), so its date says nothing.</summary>
+        public bool Template { get; set; }
     }
 
     /// <summary>

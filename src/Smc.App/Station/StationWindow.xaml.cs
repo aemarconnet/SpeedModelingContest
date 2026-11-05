@@ -63,25 +63,37 @@ namespace Smc.App.Station
 
         private void SaveSnapshot(string file)
         {
+            if (Content is FrameworkElement root) Snapshot(root, Background, Path.Combine(SnapshotDir!, file));
+        }
+
+        /// <summary>
+        /// Test hook: draws <paramref name="element"/> (its whole size, even the part scrolled out
+        /// of view) on <paramref name="background"/> into a PNG. Works while the PC is locked.
+        /// </summary>
+        public static void Snapshot(FrameworkElement element, Brush? background, string path)
+        {
             try
             {
-                if (!(Content is FrameworkElement root) || root.ActualWidth < 1 || root.ActualHeight < 1) return;
-                var dpi = VisualTreeHelper.GetDpi(this);
-                var size = new Rect(0, 0, root.ActualWidth, root.ActualHeight);
-                var background = new DrawingVisual();
-                using (var dc = background.RenderOpen()) dc.DrawRectangle(Background ?? Brushes.White, null, size);
+                if (element.ActualWidth < 1 || element.ActualHeight < 1) return;
+                var dpi = VisualTreeHelper.GetDpi(element);
+                var size = new Rect(0, 0, element.ActualWidth, element.ActualHeight);
+                var back = new DrawingVisual();
+                using (var dc = back.RenderOpen()) dc.DrawRectangle(background ?? Brushes.White, null, size);
                 var bitmap = new RenderTargetBitmap((int)Math.Ceiling(size.Width * dpi.DpiScaleX), (int)Math.Ceiling(size.Height * dpi.DpiScaleY),
                     dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-                bitmap.Render(background);
-                bitmap.Render(root);
-                Directory.CreateDirectory(SnapshotDir!);
+                bitmap.Render(back);
+                // An element inside a scroller renders at its offset; a brush of it renders from 0,0.
+                var whole = new DrawingVisual();
+                using (var dc = whole.RenderOpen()) dc.DrawRectangle(new VisualBrush(element) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, size);
+                bitmap.Render(whole);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                using (var stream = File.Create(Path.Combine(SnapshotDir!, file))) encoder.Save(stream);
+                using (var stream = File.Create(path)) encoder.Save(stream);
             }
             catch (Exception ex)
             {
-                Log.Warn("Snapshot " + file + " failed: " + ex.Message);
+                Log.Warn("Snapshot " + path + " failed: " + ex.Message);
             }
         }
 
@@ -100,6 +112,83 @@ namespace Smc.App.Station
         }
 
         public void CancelConfirm() => Answer(false);
+
+        private TaskCompletionSource<bool>? password;
+        private Func<string, Task<bool>>? passwordCheck;
+
+        /// <summary>
+        /// Asks for the staff password over the current screen. <paramref name="check"/> runs
+        /// for each try (it may take half a second); true once it accepts, false on Cancel.
+        /// </summary>
+        public Task<bool> AskPasswordAsync(string title, string text, string okText, Func<string, Task<bool>> check)
+        {
+            password?.TrySetResult(false);
+            password = new TaskCompletionSource<bool>();
+            passwordCheck = check;
+            PasswordTitle.Text = title;
+            PasswordText.Text = text;
+            PasswordOk.Content = okText;
+            PasswordError.Text = "";
+            PasswordInput.Clear();
+            SetPasswordBusy(false);
+            PasswordLayer.Visibility = Visibility.Visible;
+            Dispatcher.BeginInvoke(new Action(() => PasswordInput.Focus()), DispatcherPriority.Input);
+            QueueSnapshot("password");
+            return password.Task;
+        }
+
+        public bool IsAskingPassword => PasswordLayer.Visibility == Visibility.Visible;
+
+        private async Task SubmitPasswordAsync()
+        {
+            if (passwordCheck == null || !PasswordOk.IsEnabled) return;
+            var typed = PasswordInput.Password;
+            if (typed.Length == 0) return;
+            SetPasswordBusy(true);
+            bool ok;
+            try { ok = await passwordCheck(typed); }
+            catch (Exception ex)
+            {
+                Log.Warn("Password check failed: " + ex.Message);
+                ok = false;
+            }
+            PasswordInput.Clear();
+            SetPasswordBusy(false);
+            if (!ok)
+            {
+                PasswordError.Text = "That isn't the event password.";
+                PasswordInput.Focus();
+                return;
+            }
+            ClosePassword(true);
+        }
+
+        private void ClosePassword(bool result)
+        {
+            PasswordLayer.Visibility = Visibility.Collapsed;
+            PasswordInput.Clear();
+            passwordCheck = null;
+            var tcs = password;
+            password = null;
+            tcs?.TrySetResult(result);
+        }
+
+        private void SetPasswordBusy(bool busy)
+        {
+            PasswordOk.IsEnabled = !busy;
+            PasswordInput.IsEnabled = !busy;
+            if (busy) PasswordError.Text = "Checking...";
+        }
+
+        private void PasswordOk_Click(object sender, RoutedEventArgs e) => _ = SubmitPasswordAsync();
+        private void PasswordCancel_Click(object sender, RoutedEventArgs e) => ClosePassword(false);
+
+        private void PasswordInput_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            _ = SubmitPasswordAsync();
+        }
 
         public void ShowToast(string text, int seconds = 6)
         {

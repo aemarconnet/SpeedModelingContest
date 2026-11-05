@@ -17,6 +17,19 @@ namespace Smc.SolidWorks
         public GradeReport Report { get; set; } = new GradeReport();
         public bool AttemptIdMatches { get; set; }
         public bool Reopened { get; set; }
+
+        /// <summary>Features that came with the part template (their dates say nothing about the attempt).</summary>
+        public HashSet<string> TemplateFeatures { get; set; } = new HashSet<string>();
+    }
+
+    /// <summary>The keys as loaded for the station (DESIGN.md 6.4).</summary>
+    public sealed class EventKeys
+    {
+        public SwConnectionInfo Connection { get; set; } = new SwConnectionInfo();
+        public List<PartMeasure> Keys { get; } = new List<PartMeasure>();
+
+        /// <summary>Integrity flags on the keys themselves (e.g. an imported body): worth a look, not fatal.</summary>
+        public List<string> Warnings { get; } = new List<string>();
     }
 
     /// <summary>What the participant just finished in SolidWorks (DESIGN.md 5.4).</summary>
@@ -28,10 +41,15 @@ namespace Smc.SolidWorks
             Names = names.ToList();
         }
 
-        /// <summary>"sketch" (a sketch was closed) or "feature" (new features).</summary>
+        /// <summary>"sketch" (a sketch was closed), "feature" (new features) or "" (nothing new).</summary>
         public string Kind { get; }
 
         public IReadOnlyList<string> Names { get; }
+
+        /// <summary>Documents opened in SolidWorks since the part started (full paths), other than the attempt's own.</summary>
+        public List<string> OpenedDocuments { get; } = new List<string>();
+
+        public bool IsModeling => Kind.Length > 0;
 
         public override string ToString() => Kind + " " + string.Join(", ", Names);
     }
@@ -52,35 +70,63 @@ namespace Smc.SolidWorks
         private int knownFeatureTotal = -1;
         private string? openSketch;      // the sketch being edited at the last poll
         private int pollWarnings;
+        private readonly HashSet<string> templateFeatures = new HashSet<string>();
+        private readonly HashSet<string> knownDocuments = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // open at the part's start
 
         /// <summary>
         /// Connects (starting SolidWorks if needed), loads every stage's key into
         /// memory and, if asked, grades each key against itself: it must come out
-        /// Tier 1 with full overlap (DESIGN.md 6.4).
+        /// Tier 1 with full overlap (DESIGN.md 6.4). Once this returns, the key files
+        /// are no longer needed (a sealed event's decrypted copies can be deleted).
         /// </summary>
-        public Task<SwConnectionInfo> PrepareEventAsync(IList<string> keyPaths, bool selfTest, IList<string> forbiddenTypes) => worker.Run(() =>
+        public Task<EventKeys> PrepareEventAsync(IList<string> keyPaths, bool selfTest, IList<string> forbiddenTypes) => worker.Run(() =>
         {
             var c = RequireSupported(Connect(allowLaunch: true));
             var ops = new BodyOps(c.App);
+            var result = new EventKeys { Connection = Info(c) };
             keys.Clear();
+            try
+            {
+                LoadKeys(c, keyPaths, selfTest, forbiddenTypes, ops, result);
+            }
+            finally
+            {
+                RestoreWorkingDirectory(c.App); // else the key folder stays SolidWorks' current folder, and locked
+            }
+            return result;
+        });
+
+        private void LoadKeys(SwConnection c, IList<string> keyPaths, bool selfTest, IList<string> forbiddenTypes, BodyOps ops, EventKeys result)
+        {
             for (var i = 0; i < keyPaths.Count; i++)
             {
                 var key = GradingKey.Load(c.App, keyPaths[i], ops);
                 keys[i] = key;
+                result.Keys.Add(key.Measure);
                 Log.Info(string.Format("Key {0} loaded: {1:F3} g, {2:F3} mm3, {3}", i + 1, key.Measure.MassG, key.Measure.VolumeMm3, key.Measure.Material));
                 if (!selfTest) continue;
-                var r = Grader.GradeFile(c.App, key, keyPaths[i], new GradeOptions { ForbiddenFeatureTypes = forbiddenTypes }, ops);
+                var r = Grader.GradeFile(c.App, key, keyPaths[i], new GradeOptions { ForbiddenFeatureTypes = forbiddenTypes, RunOverlay = true }, ops);
                 if (r.Verdict.Tier != 1 || (r.Overlay?.OverlapPct ?? 0) < 99.99)
-                    throw new GradingException("Self-test failed for stage " + (i + 1) + ": the key graded against itself gave Tier " + r.Verdict.Tier + " (" + r.Verdict.Reason + ").");
+                    throw new GradingException("Self-test failed for part " + (i + 1) + ": the key graded against itself gave Tier " + r.Verdict.Tier + " (" + r.Verdict.Reason + ").");
                 if (r.Features.Forbidden.Count > 0 || r.Features.ExternalReferences.Count > 0)
-                    Log.Warn("Key " + (i + 1) + " itself has integrity flags: " + string.Join("; ", r.Notes));
+                {
+                    var warning = "Key " + (i + 1) + " itself has integrity flags: " + string.Join("; ", r.Notes.Where(n => n.StartsWith("INTEGRITY", StringComparison.Ordinal)));
+                    result.Warnings.Add(warning);
+                    Log.Warn(warning);
+                }
+                if (key.Measure.Material.Length == 0)
+                {
+                    result.Warnings.Add("Key " + (i + 1) + " has no material, so mass can't be graded fairly.");
+                    Log.Warn(result.Warnings[result.Warnings.Count - 1]);
+                }
             }
-            return Info(c);
-        });
+        }
 
         /// <summary>
         /// Start: a new part from the template, stamped with the attempt ID and saved
         /// straight away so it has a real path and SolidWorks auto-recover covers it.
+        /// It is saved as a copy and reopened, which keeps it off SolidWorks' Recent
+        /// Documents list, where the next participant could find it (DESIGN.md 8).
         /// </summary>
         public Task<string> StartPartAsync(string? templatePath, string newAttemptId, string workPath) => worker.Run(() =>
         {
@@ -94,19 +140,32 @@ namespace Smc.SolidWorks
                 attemptDoc = null;
             }
             var template = templatePath ?? app.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart);
-            var doc = app.NewDocument(template, 0, 0, 0) as ModelDoc2 ?? throw new GradingException("SolidWorks couldn't create a new part from " + template + ".");
+            var blank = app.NewDocument(template, 0, 0, 0) as ModelDoc2 ?? throw new GradingException("SolidWorks couldn't create a new part from " + template + ".");
+            try
+            {
+                // A template that already holds geometry would be a head start.
+                if (blank is PartDoc p && p.GetBodies2((int)swBodyType_e.swAllBodies, false) is object[] bodies && bodies.Length > 0)
+                    throw new GradingException("The part template " + Path.GetFileName(template) + " already contains " + bodies.Length + " bod" + (bodies.Length == 1 ? "y" : "ies") + "; contest parts must start empty.");
+                blank.Extension.CustomPropertyManager[""].Add3(AttemptIdProperty, (int)swCustomInfoType_e.swCustomInfoText, newAttemptId,
+                    (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
+                Directory.CreateDirectory(Path.GetDirectoryName(workPath)!);
+                int e = 0, w = 0;
+                blank.Extension.SaveAs(workPath, 0, (int)(swSaveAsOptions_e.swSaveAsOptions_Silent | swSaveAsOptions_e.swSaveAsOptions_Copy), null, ref e, ref w);
+                if (!File.Exists(workPath)) throw new GradingException("Couldn't save the new part (error " + e + ").");
+            }
+            finally
+            {
+                app.CloseDoc(blank.GetTitle()); // the untitled original
+            }
 
-            doc.Extension.CustomPropertyManager[""].Add3(AttemptIdProperty, (int)swCustomInfoType_e.swCustomInfoText, newAttemptId,
-                (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
-            Directory.CreateDirectory(Path.GetDirectoryName(workPath)!);
-            int e = 0, w = 0;
-            doc.Extension.SaveAs(workPath, 0, (int)swSaveAsOptions_e.swSaveAsOptions_Silent, null, ref e, ref w);
-            if (!File.Exists(workPath)) throw new GradingException("Couldn't save the new part (error " + e + ").");
-
+            var doc = Documents.Open(app, workPath, readOnly: false);
+            RestoreWorkingDirectory(app); // File > Open shouldn't start among the attempt folders
+            templateFeatures.Clear();
+            foreach (var f in FeatureLog.Read(doc, Array.Empty<string>()).Features) templateFeatures.Add(f.Name);
             attemptDoc = doc;
             attemptWorkPath = workPath;
             attemptId = newAttemptId;
-            Log.Info("Attempt " + newAttemptId + " part created: " + workPath);
+            Log.Info("Attempt " + newAttemptId + " part created: " + workPath + " (" + templateFeatures.Count + " template features)");
             return doc.GetTitle();
         });
 
@@ -123,13 +182,14 @@ namespace Smc.SolidWorks
             c.App.ActivateDoc3(doc.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref error);
             watchFeatureCount = doc.GetFeatureCount();
             watchDirty = doc.GetSaveFlag();
-            WatchFeatures(doc);
+            WatchFeatures(c.App, doc);
         });
 
         /// <summary>
         /// While modeling: what has the participant finished since the last call? A sketch they
-        /// closed, or new features (the sketches inside them included); null if nothing. When
-        /// nothing changed it costs a handful of quick calls into SolidWorks (DESIGN.md 5.4).
+        /// closed, or new features (the sketches inside them included), for the process shots
+        /// (DESIGN.md 5.4); and any document they opened, for the integrity record (DESIGN.md 8).
+        /// Null if nothing. When nothing changed it costs a handful of quick calls into SolidWorks.
         /// </summary>
         public Task<ModelChange?> PollModelChangeAsync() => worker.Run<ModelChange?>(() =>
         {
@@ -137,15 +197,24 @@ namespace Smc.SolidWorks
             if (c == null || attemptWorkPath == null) return null;
             try
             {
-                // By path, not attemptDoc: the participant may have closed the part and reopened it.
-                if (!(c.App.GetOpenDocumentByName(attemptWorkPath) is ModelDoc2 doc)) return null;
-                var sketch = SketchName(doc.GetActiveSketch2());
                 ModelChange? change = null;
-                var total = doc.FeatureManager.GetFeatureCount(false);
-                if (total != knownFeatureTotal) change = NewFeatures(doc, total, sketch);
-                if (change == null && openSketch != null && sketch != openSketch)
-                    change = new ModelChange("sketch", new[] { openSketch });
-                openSketch = sketch;
+                // By path, not attemptDoc: the participant may have closed the part and reopened it.
+                if (c.App.GetOpenDocumentByName(attemptWorkPath) is ModelDoc2 doc)
+                {
+                    var sketch = SketchName(doc.GetActiveSketch2());
+                    var total = doc.FeatureManager.GetFeatureCount(false);
+                    if (total != knownFeatureTotal) change = NewFeatures(doc, total, sketch);
+                    if (change == null && openSketch != null && sketch != openSketch)
+                        change = new ModelChange("sketch", new[] { openSketch });
+                    openSketch = sketch;
+                }
+                var opened = NewlyOpenedDocuments(c.App);
+                if (opened.Count > 0)
+                {
+                    change ??= new ModelChange("", Array.Empty<string>());
+                    change.OpenedDocuments.AddRange(opened);
+                    foreach (var path in opened) Log.Warn("Attempt part: another document was opened: " + path);
+                }
                 return change;
             }
             catch (Exception ex)
@@ -154,6 +223,24 @@ namespace Smc.SolidWorks
                 return null;
             }
         });
+
+        // Saved documents open now that weren't at the part's start (each reported once).
+        // New, unsaved documents have no path and aren't a concern.
+        private List<string> NewlyOpenedDocuments(ISldWorks app)
+        {
+            var found = new List<string>();
+            foreach (var path in OpenDocumentPaths(app))
+            {
+                if (string.Equals(path, attemptWorkPath, StringComparison.OrdinalIgnoreCase)) continue;
+                if (knownDocuments.Add(path)) found.Add(path);
+            }
+            return found;
+        }
+
+        private static IEnumerable<string> OpenDocumentPaths(ISldWorks app) =>
+            app.GetDocuments() is object[] docs
+                ? docs.OfType<ModelDoc2>().Select(d => d.GetPathName() ?? "").Where(p => p.Length > 0)
+                : Enumerable.Empty<string>();
 
         /// <summary>
         /// The attempt part's graphics area as a BMP, rendered by SolidWorks: the fallback for a
@@ -168,13 +255,16 @@ namespace Smc.SolidWorks
             return File.Exists(bmpPath);
         });
 
-        private void WatchFeatures(ModelDoc2 doc)
+        private void WatchFeatures(ISldWorks app, ModelDoc2 doc)
         {
             knownFeatures.Clear();
             foreach (var f in AllFeatures(doc)) knownFeatures.Add(f.GetID());
             knownFeatureTotal = doc.FeatureManager.GetFeatureCount(false);
             openSketch = SketchName(doc.GetActiveSketch2());
             pollWarnings = 0;
+            knownDocuments.Clear();
+            try { knownDocuments.UnionWith(OpenDocumentPaths(app)); }
+            catch (Exception ex) { Log.Warn("Listing open documents: " + ex.Message); }
         }
 
         // A sketch counts once it is closed; tree folders, lights and the like aren't modeling.
@@ -207,7 +297,8 @@ namespace Smc.SolidWorks
                 : null;
         }
 
-        private static bool IsTreeItem(string type) =>
+        /// <summary>Tree items that aren't modeling: folders (material, history...), lights, the origin and the like.</summary>
+        public static bool IsTreeItem(string type) =>
             type.EndsWith("Folder", StringComparison.OrdinalIgnoreCase) || type.EndsWith("Light", StringComparison.OrdinalIgnoreCase)
             || type == "DetailCabinet" || type == "OriginProfileFeature" || type == "Attribute" || type == "CameraFeature";
 
@@ -271,12 +362,14 @@ namespace Smc.SolidWorks
             File.Copy(attemptWorkPath!, copyPath, true);
 
             result.AttemptIdMatches = string.Equals(ReadAttemptId(doc), attemptId, StringComparison.Ordinal);
+            result.TemplateFeatures = new HashSet<string>(templateFeatures);
             var ops = new BodyOps(app);
             result.Report = Grader.GradeOpenDocument(app, key, doc, copyPath, options, ops);
             if (!result.AttemptIdMatches)
                 result.Report.Notes.Add("INTEGRITY: this is not the part the contest app created (attempt ID missing or different)");
             if (reopened)
                 result.Report.Notes.Add("the part had been closed and was reopened from its last save");
+            RestoreWorkingDirectory(app);
             return result;
         });
 
@@ -291,6 +384,9 @@ namespace Smc.SolidWorks
             attemptDoc = null;
             attemptWorkPath = null;
             attemptId = null;
+            templateFeatures.Clear();
+            knownDocuments.Clear();
+            if (c != null) RestoreWorkingDirectory(c.App);
         });
 
         /// <summary>Builds the sample event's key parts (Part 1: 50 mm hole, Part 2: 30 mm hole).</summary>
@@ -308,13 +404,24 @@ namespace Smc.SolidWorks
         /// <paramref name="docPath"/> names the open part to use (the attempt's work.SLDPRT);
         /// it is required so the robot can never touch some other open document.
         /// </summary>
-        public Task<string> RobotModelAsync(string variant, string docPath) => worker.Run(() =>
+        public Task<string> RobotModelAsync(string variant, string docPath, string? openPath = null) => worker.Run(() =>
         {
             var c = Connect(allowLaunch: false);
             var doc = c.App.GetOpenDocumentByName(docPath) as ModelDoc2
                 ?? throw new GradingException("That part isn't open in SolidWorks: " + docPath);
             switch (variant)
             {
+                case "peek":
+                    // A participant using File > Open on another file, e.g. someone else's submitted part.
+                    if (openPath == null) throw new ArgumentException("peek needs --open <file>.");
+                    int oe = 0, ow = 0;
+                    var other = c.App.OpenDoc6(openPath, (int)swDocumentTypes_e.swDocPART,
+                        (int)(swOpenDocOptions_e.swOpenDocOptions_Silent | swOpenDocOptions_e.swOpenDocOptions_ReadOnly), "", ref oe, ref ow)
+                        ?? throw new GradingException("Couldn't open " + openPath + " (error " + oe + ").");
+                    var otherTitle = other.GetTitle();
+                    System.Threading.Thread.Sleep(2500); // a look around
+                    c.App.CloseDoc(otherTitle);
+                    return otherTitle;
                 case "part1":
                 case "wrong":
                     var depth = variant == "wrong" ? 0.042 : 0.040;
@@ -352,11 +459,12 @@ namespace Smc.SolidWorks
             if (attemptWorkPath == null) throw new GradingException("No attempt in progress.");
             if (attemptDoc != null && app.GetOpenDocumentByName(attemptWorkPath) != null) return attemptDoc;
 
-            // The participant closed the part: reopen the last save (DESIGN.md 15).
-            int e = 0, w = 0;
-            var doc = app.OpenDoc6(attemptWorkPath, (int)swDocumentTypes_e.swDocPART, (int)swOpenDocOptions_e.swOpenDocOptions_Silent, "", ref e, ref w)
-                ?? throw new GradingException("The participant's part was closed and couldn't be reopened (error " + e + ").");
+            // The participant closed the part: reopen the last save (DESIGN.md 15), off the Recent list.
+            ModelDoc2 doc;
+            try { doc = Documents.Open(app, attemptWorkPath, readOnly: false); }
+            catch (GradingException ex) { throw new GradingException("The participant's part was closed and couldn't be reopened: " + ex.Message); }
             Log.Warn("Attempt part was closed; reopened " + attemptWorkPath);
+            RestoreWorkingDirectory(app);
             attemptDoc = doc;
             reopened = true;
             return doc;

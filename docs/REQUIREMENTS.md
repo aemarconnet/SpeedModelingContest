@@ -66,6 +66,19 @@ posts the result to a live, tiered leaderboard.
   beside the parts.
 - Configurable per event (on by default).
 
+### Secrecy (M3, 2026-11-04)
+
+- Drawings, answer keys and the rules are **sealed** with an admin
+  password by the Prepare Event tool. Nobody can preview a drawing, open a
+  key, or loosen the rules by editing files in the event folder.
+- Each station is **unlocked once** with the password. Quitting, aborting
+  an attempt and diagnostics need it again.
+- Nothing the contest opens or saves may show up in SOLIDWORKS' Recent
+  Documents list for the next participant.
+- Opening another entrant's part, an overlay or a key during an attempt
+  holds the result for staff review. Opening anything else is noted for
+  staff.
+
 ### Time limit
 
 - Configurable per event, with on-screen warnings.

@@ -173,20 +173,38 @@ namespace Smc.SolidWorks.Grading
         {
             if (!File.Exists(path)) throw new GradingException("File not found: " + path);
             wasOpen = app.GetOpenDocumentByName(path) != null;
-            int errors = 0, warnings = 0;
             const int partType = (int)swDocumentTypes_e.swDocPART;
             app.DocumentVisible(false, partType);
-            ModelDoc2? doc;
             try
             {
-                doc = app.OpenDoc6(path, partType,
-                    (int)(swOpenDocOptions_e.swOpenDocOptions_Silent | swOpenDocOptions_e.swOpenDocOptions_ReadOnly), "", ref errors, ref warnings);
+                return Open(app, path, readOnly: true);
             }
             finally
             {
                 app.DocumentVisible(true, partType);
             }
-            return doc ?? throw new GradingException("Couldn't open " + Path.GetFileName(path) + ": " + OpenErrorText(errors) + ".");
+        }
+
+        /// <summary>
+        /// Opens a part silently and keeps it off SolidWorks' Recent Documents list, so the
+        /// next participant can't reopen keys, overlays or other people's parts from there
+        /// (DESIGN.md 8).
+        /// </summary>
+        public static ModelDoc2 Open(ISldWorks app, string path, bool readOnly)
+        {
+            if (app.GetOpenDocSpec(path) is DocumentSpecification spec)
+            {
+                spec.DocumentType = (int)swDocumentTypes_e.swDocPART;
+                spec.Silent = true;
+                spec.ReadOnly = readOnly;
+                spec.AddToRecentDocumentList = (int)swAddToRecentDocumentList_e.swAddToRecentDocumentList_DontAdd;
+                if (app.OpenDoc7(spec) is ModelDoc2 opened) return opened;
+                throw new GradingException("Couldn't open " + Path.GetFileName(path) + ": " + OpenErrorText(spec.Error) + ".");
+            }
+            int errors = 0, warnings = 0;
+            var options = swOpenDocOptions_e.swOpenDocOptions_Silent | (readOnly ? swOpenDocOptions_e.swOpenDocOptions_ReadOnly : 0);
+            return app.OpenDoc6(path, (int)swDocumentTypes_e.swDocPART, (int)options, "", ref errors, ref warnings) as ModelDoc2
+                ?? throw new GradingException("Couldn't open " + Path.GetFileName(path) + ": " + OpenErrorText(errors) + ".");
         }
 
         public static void CloseUnlessWasOpen(ISldWorks app, ModelDoc2 doc, bool wasOpen)

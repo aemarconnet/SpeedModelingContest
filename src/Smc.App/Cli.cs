@@ -48,6 +48,14 @@ namespace Smc.App
                         return Robot(args);
                     case "make-video":
                         return MakeVideo(args);
+                    case "probe-recent":
+                        return ProbeRecent(args);
+                    case "recent-files":
+                        using (var session = new SwSession())
+                            foreach (var f in session.RecentFilesAsync().GetAwaiter().GetResult()) Console.WriteLine(f);
+                        return 0;
+                    case "prepare-event":
+                        return PrepareEvent(args);
                     default:
                         Usage();
                         return 2;
@@ -69,9 +77,48 @@ namespace Smc.App
             Console.WriteLine("  SpeedModelingContest.exe grade --key <key.SLDPRT> --part <part.SLDPRT> [--overlay-dir <folder>] [--no-overlay] [--out report.json] [--keep-open]");
             Console.WriteLine("  SpeedModelingContest.exe test-grading <fixturesFolder> [--rebuild] [--no-overlay-files] [--out report.json] [--keep-open]");
             Console.WriteLine("  SpeedModelingContest.exe make-sample-event [eventsFolder] [--keep-open]");
-            Console.WriteLine("  SpeedModelingContest.exe robot part1|part2|wrong|close --doc <work.SLDPRT>   (test hook: models into, or closes, that open part)");
-            Console.WriteLine("  SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--out video.mp4]   (rebuilds the process video from its shots)");
+            Console.WriteLine("  SpeedModelingContest.exe robot part1|part2|wrong|close|peek --doc <work.SLDPRT> [--open <file>]   (test hook: models into, or closes, that open part; peek opens another file)");
+            Console.WriteLine("  SpeedModelingContest.exe recent-files                (SolidWorks' Recent Documents list)");
+            Console.WriteLine("  SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--password-file <file>] [--out video.mp4]   (rebuilds the process video from its shots)");
+            Console.WriteLine("  SpeedModelingContest.exe prepare-event <plainEventFolder> --password-file <file> [--out <eventsFolder>] [--id <eventId>] [--name <name>] [--replace] [--use]");
+            Console.WriteLine("                                                    (seals a plain event: drawings, keys and rules, DESIGN.md 13)");
+            Console.WriteLine("  SpeedModelingContest.exe prepare [plainEventFolder]  (the Prepare Event window)");
+            Console.WriteLine("  SpeedModelingContest.exe probe-recent [folder]      (which saves and opens reach SolidWorks' Recent list)");
             Console.WriteLine("  SpeedModelingContest.exe --diagnostics               (M0 diagnostics window)");
+        }
+
+        // Seals a plain event folder (drawings and keys as ordinary files) into events\<id>.
+        // The password comes from a file, never the command line (it would show in the process list).
+        private static int PrepareEvent(string[] args)
+        {
+            var passwordFile = Option(args, "--password-file");
+            if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal) || passwordFile == null)
+            {
+                Usage();
+                return 2;
+            }
+            var source = Smc.Core.Events.EventConfig.Load(Path.GetFullPath(args[1]));
+            if (source.IsSealed) throw new InvalidOperationException(source.Folder + " is already sealed; prepare from the plain drawings and keys.");
+            var request = Prepare.EventPreparer.FromPlainEvent(source);
+            request.Password = File.ReadAllText(passwordFile).TrimEnd('\r', '\n');
+            request.EventsFolder = Path.GetFullPath(Option(args, "--out") ?? Prepare.EventPreparer.DefaultEventsFolder);
+            request.Settings.EventId = Option(args, "--id") ?? request.Settings.EventId;
+            request.Settings.Name = Option(args, "--name") ?? request.Settings.Name;
+            request.Replace = Has(args, "--replace");
+            request.UseOnThisStation = Has(args, "--use");
+            if (string.Equals(Path.Combine(request.EventsFolder, request.Settings.EventId).TrimEnd('\\'), source.Folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The sealed event would replace its own source folder; give it another --id or --out.");
+
+            var watch = Stopwatch.StartNew();
+            var problems = Prepare.EventPreparer.Check(request);
+            if (problems.Count > 0)
+            {
+                foreach (var p in problems) Console.Error.WriteLine("  " + p);
+                return 1;
+            }
+            Prepare.EventPreparer.RunAsync(request, Console.WriteLine).GetAwaiter().GetResult();
+            Console.WriteLine("Prepared in {0:F0} s.", watch.Elapsed.TotalSeconds);
+            return 0;
         }
 
         // Rebuilds an attempt's process video from the shots in its folder (DESIGN.md 5.4).
@@ -89,20 +136,26 @@ namespace Smc.App
             var attempt = store.LoadAll().FirstOrDefault(a => a.AttemptId == id)
                 ?? throw new FileNotFoundException("No attempt.json for attempt " + id + " in " + folder + ".");
 
-            Smc.Core.Events.EventConfig? ev = null;
+            Smc.Core.Events.EventPackage? ev = null;
             var eventFolder = Option(args, "--event") ?? Smc.Core.Events.StationConfig.Load(AppFolder)?.EventFolder(AppFolder);
             if (eventFolder != null)
             {
-                ev = Smc.Core.Events.EventConfig.Load(eventFolder);
-                if (ev.EventId != attempt.EventId)
+                ev = Smc.Core.Events.EventPackage.Load(eventFolder);
+                if (ev.Config.EventId != attempt.EventId)
                 {
-                    Console.WriteLine("Event " + ev.EventId + " isn't this attempt's (" + attempt.EventId + "): no part titles or drawings.");
+                    Console.WriteLine("Event " + ev.Config.EventId + " isn't this attempt's (" + attempt.EventId + "): no part titles or drawings.");
                     ev = null;
+                }
+                else if (ev.IsSealed)
+                {
+                    var passwordFile = Option(args, "--password-file");
+                    if (passwordFile == null) Console.WriteLine("The event is sealed: without --password-file the video has no drawings.");
+                    else if (!ev.Unlock(File.ReadAllText(passwordFile).TrimEnd('\r', '\n'))) throw new InvalidOperationException("That password doesn't unlock " + ev.Config.EventId + ".");
                 }
             }
 
             var output = Path.GetFullPath(Option(args, "--out") ?? Path.Combine(folder, Video.ProcessVideo.FileName));
-            var input = Video.ProcessVideo.Describe(attempt, ev);
+            var input = Video.ProcessVideo.Describe(attempt, ev?.Config, ev != null && ev.IsUnlocked ? ev.ReadDrawing : (Func<int, byte[]>?)null);
             var watch = Stopwatch.StartNew();
             Video.ProcessVideo.MakeAsync(input, folder, output).GetAwaiter().GetResult();
             Console.WriteLine("Process video: {0} ({1} shots, {2:N0} bytes, {3} ms)", output,
@@ -111,6 +164,24 @@ namespace Smc.App
         }
 
         private static readonly string AppFolder = AppDomain.CurrentDomain.BaseDirectory;
+
+        // Support probe: which ways of saving and opening parts reach SolidWorks' Recent Documents list.
+        private static int ProbeRecent(string[] args)
+        {
+            var folder = Path.GetFullPath(args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal) ? args[1] : Path.Combine(Path.GetTempPath(), "smc-probe-recent"));
+            using (var session = new SwSession())
+            {
+                try
+                {
+                    foreach (var line in session.ProbeRecentListAsync(folder).GetAwaiter().GetResult()) Console.WriteLine(line);
+                }
+                finally
+                {
+                    if (!Has(args, "--keep-open")) session.ExitIfLaunchedAsync().GetAwaiter().GetResult();
+                }
+            }
+            return 0;
+        }
 
         // A ready-to-run two-part event from the sample drawings, with keys built through the API.
         private static int MakeSampleEvent(string[] args)
@@ -170,7 +241,8 @@ namespace Smc.App
             }
             using (var session = new SwSession())
             {
-                var title = session.RobotModelAsync(args[1], Path.GetFullPath(doc)).GetAwaiter().GetResult();
+                var open = Option(args, "--open");
+                var title = session.RobotModelAsync(args[1], Path.GetFullPath(doc), open != null ? Path.GetFullPath(open) : null).GetAwaiter().GetResult();
                 Console.WriteLine("Robot modeled '" + args[1] + "' into " + title);
             }
             return 0;

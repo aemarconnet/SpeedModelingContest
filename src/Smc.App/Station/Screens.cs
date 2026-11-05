@@ -1,5 +1,7 @@
 using System;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 
@@ -66,6 +68,48 @@ namespace Smc.App.Station
                 if (e.Key == Key.Enter) { e.Handled = true; Submit(); }
             };
             col.Loaded += (s, e) => name.Focus();
+            return Ui.Page(col, 680);
+        }
+
+        /// <summary>
+        /// Staff unlock a sealed event once per session (DESIGN.md 4.2). <paramref name="unlock"/>
+        /// returns an error to show, or null once the station is unlocked.
+        /// </summary>
+        public static UIElement Unlock(string eventName, string detail, Func<string, Task<string?>> unlock, Action onQuit)
+        {
+            var col = Ui.Column(Ui.Title("Unlock " + eventName), Ui.Subtitle("Staff: enter the event password to start this station."), Ui.Body(detail, 12));
+            col.Children.Add(new TextBlock { Text = "Event password", Style = Ui.Style("FieldLabel") });
+            var box = new PasswordBox { FontSize = 20, Padding = new Thickness(8, 6, 8, 6), BorderBrush = Ui.Brush("LineBrush") };
+            AutomationProperties.SetName(box, "Event password");
+            col.Children.Add(box);
+            var status = new TextBlock { FontSize = 17, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
+            col.Children.Add(status);
+            Button? go = null;
+
+            async void Submit()
+            {
+                if (box.Password.Length == 0 || go == null || !go.IsEnabled) return;
+                go.IsEnabled = false;
+                box.IsEnabled = false;
+                status.Foreground = Ui.Brush("MutedBrush");
+                status.Text = "Checking the password and the event files...";
+                var problem = await unlock(box.Password);
+                box.Clear();
+                if (problem == null) return;
+                status.Foreground = Ui.Brush("DangerBrush");
+                status.Text = problem;
+                go.IsEnabled = true;
+                box.IsEnabled = true;
+                box.Focus();
+            }
+
+            go = Ui.Action("Unlock", Submit);
+            col.Children.Add(Ui.Row(20, go, Ui.Action("Quit", onQuit, false)));
+            box.KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; Submit(); }
+            };
+            col.Loaded += (s, e) => box.Focus();
             return Ui.Page(col, 680);
         }
 

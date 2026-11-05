@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Smc.Core;
 using Smc.SolidWorks.Fixtures;
 using Smc.SolidWorks.Grading;
+using SolidWorks.Interop.sldworks;
 
 namespace Smc.SolidWorks
 {
@@ -116,8 +117,42 @@ namespace Smc.SolidWorks
             worker.Dispose();
         }
 
-        private SwConnection Connect(bool allowLaunch) =>
-            connection ??= SwConnector.Connect(allowLaunch, StartupTimeout);
+        private SwConnection Connect(bool allowLaunch)
+        {
+            if (connection == null)
+            {
+                connection = SwConnector.Connect(allowLaunch, StartupTimeout);
+                try { homeDirectory = connection.App.GetCurrentWorkingDirectory(); }
+                catch (Exception ex) { Log.Warn("Reading SolidWorks' working directory: " + ex.Message); }
+            }
+            return connection;
+        }
+
+        private string? homeDirectory; // SolidWorks' working directory when this session connected
+
+        /// <summary>
+        /// SolidWorks makes the folder of each document it opens its working directory, so its
+        /// File > Open dialog would start in a key's or an attempt's folder, and that folder
+        /// stays locked. Puts it back where it was (or the user's Documents, if that was a
+        /// contest folder) after the app opens anything (DESIGN.md 8).
+        /// </summary>
+        private void RestoreWorkingDirectory(ISldWorks app)
+        {
+            try
+            {
+                var home = homeDirectory;
+                var appFolder = AppDomain.CurrentDomain.BaseDirectory;
+                if (string.IsNullOrEmpty(home) || !System.IO.Directory.Exists(home)
+                    || home!.StartsWith(appFolder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || Smc.Core.Events.TempKeyFiles.IsKeyPath(home))
+                    home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyDocuments);
+                if (!string.Equals(app.GetCurrentWorkingDirectory()?.TrimEnd('\\'), home.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                    app.SetCurrentWorkingDirectory(home);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Restoring SolidWorks' working directory: " + ex.Message);
+            }
+        }
 
         private void Release()
         {

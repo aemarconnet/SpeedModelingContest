@@ -12,10 +12,11 @@ and posted to a live tiered leaderboard.
 
 ## Status
 
-Milestones **M0** (toolchain and spikes), **M1** (grading engine) and
+Milestones **M0** (toolchain and spikes), **M1** (grading engine),
 **M2** (the single-PC station with two-part events, time limit and
-integrity checks) are done. Next is M3: the sealed event package and the
-Prepare Event tool. See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
+integrity checks) and **M3** (sealed events, the Prepare Event tool and the
+staff password) are done. Next is M4: delivering results between PCs
+(shared folder, USB, HTTP host). See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
 [docs/DESIGN.md](docs/DESIGN.md); section 16.3 lists the milestones.
 
 ## Build
@@ -46,6 +47,20 @@ and a `station.json`; the second runs the station. Staff keys:
 Ctrl+Shift+Q quit, Ctrl+Shift+X abort the current attempt,
 Ctrl+Shift+D diagnostics.
 
+The sample is a *plain* event: its drawings and keys are ordinary files,
+fine for a rehearsal. For a real event, seal it:
+
+```powershell
+.\dist\SpeedModelingContest\SpeedModelingContest.exe prepare
+```
+
+The Prepare Event window takes the event name, each part's drawing (PDF)
+and answer key (SLDPRT), the rules and an admin password. It self-grades
+every key in SOLIDWORKS and writes `events\<event id>\` with the drawings,
+keys and rules encrypted. Copy that folder to every station. Each station
+asks for the password once when it starts, and again to quit, abort or open
+diagnostics.
+
 Options: `-Configuration Debug`, `-SkipTests`,
 `-SolidWorksApiDir <folder with SolidWorks.Interop.sldworks.dll>`.
 
@@ -55,9 +70,12 @@ Options: `-Configuration Debug`, `-SkipTests`,
 |---|---|
 | `SpeedModelingContest.exe` | The contest station for the event named in `station.json` |
 | `SpeedModelingContest.exe --diagnostics` | Diagnostics window: SolidWorks connect / smoke test, and the PDF drawing viewer |
-| `SpeedModelingContest.exe make-sample-event [eventsFolder] [--keep-open]` | Builds the two-part sample event (keys made in SOLIDWORKS) and, if missing, a `station.json` that runs it |
-| `SpeedModelingContest.exe robot part1\|part2\|wrong\|close --doc <work.SLDPRT>` | Test hook: models a sample answer into that open part as a participant would, or closes it |
-| `SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--out v.mp4]` | Rebuilds an attempt's process video (MP4) from the shots the station took as the participant modeled |
+| `SpeedModelingContest.exe prepare [plainEventFolder]` | The Prepare Event window: seals drawings, keys and rules with an admin password into `events\<id>` |
+| `SpeedModelingContest.exe prepare-event <plainEventFolder> --password-file <file> [--out <eventsFolder>] [--id <id>] [--name <name>] [--replace] [--use]` | The same from the command line, from a plain event folder. The password is read from a file so it never shows in the process list |
+| `SpeedModelingContest.exe make-sample-event [eventsFolder] [--keep-open]` | Builds the two-part sample event (plain; keys made in SOLIDWORKS) and, if missing, a `station.json` that runs it |
+| `SpeedModelingContest.exe robot part1\|part2\|wrong\|close\|peek --doc <work.SLDPRT> [--open <file>]` | Test hook: models a sample answer into that open part as a participant would, closes it, or opens another file (peek) |
+| `SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--password-file <file>] [--out v.mp4]` | Rebuilds an attempt's process video (MP4) from the shots the station took as the participant modeled; a sealed event's drawings need the password |
+| `SpeedModelingContest.exe recent-files` / `probe-recent [folder]` | Support: SOLIDWORKS' Recent Documents list, and which ways of saving and opening parts add to it |
 | `SpeedModelingContest.exe spike-sw [--keep-open] [--out r.json]` | Connects to SOLIDWORKS (starting it if needed), runs the smoke test, and closes it again if this run started it |
 | `SpeedModelingContest.exe spike-pdf <drawing.pdf> <outDir> [--width 1600] [--out r.json]` | Renders every sheet to PNG with the viewer's renderer |
 | `SpeedModelingContest.exe grade --key k.SLDPRT --part p.SLDPRT [--overlay-dir d] [--out r.json]` | Grades one part against a key: tier, mass/volume error, 3D shape overlap, integrity notes; optionally writes the colour-coded difference part and a PNG |

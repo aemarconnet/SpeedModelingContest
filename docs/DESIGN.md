@@ -189,7 +189,7 @@ event's submissions can also be batch-graded with the macro afterwards.
   their error % would let anyone work out the answer mass and pass it to
   people waiting in line.
 
-### 4.2 `event.sealed` and sealed assets [Design]
+### 4.2 `event.sealed` and sealed assets [Done in M3]
 
 Drawings, key parts and key metrics are encrypted, so a participant
 can't preview the drawing or open the key from the folder.
@@ -197,18 +197,52 @@ can't preview the drawing or open the key from the folder.
 - Algorithm: AES-256-CBC + HMAC-SHA256 (encrypt-then-MAC). The key comes
   from the admin password via PBKDF2-SHA256 (`Rfc2898DeriveBytes`).
   Everything is built into .NET 4.8.
-- `event.sealed` holds the key metrics per stage (`massG`, `volMM3`,
-  `material`, radii of gyration) and the `networkKey` used to sign
-  HTTP requests.
+  - PBKDF2 (200,000 iterations, about 0.4 s) gives a master key. HMAC of
+    the master key with fixed labels gives the encryption key, the MAC
+    key and `adminPasswordCheck`, so the check reveals neither key.
+  - A sealed file is `"SMCSEAL1"`, the IV, the ciphertext and the tag.
+  - The tag also covers a label naming the blob (`<eventId>/key/2`).
+    Swapping Part 1's and Part 2's files, or a file from another event,
+    is detected.
+- `event.sealed` holds:
+  - the key metrics per stage (`massG`, `volMM3`, `material`, radii of
+    gyration);
+  - the `networkKey` used to sign HTTP requests;
+  - a sealed copy of the rules from `event.json`;
+  - the SHA-256 of the part template;
+  - when the event was prepared, and with which app and SolidWorks
+    versions.
 - At event start the admin unlocks each station once with the password.
   The derived key stays in process memory only.
+  - Unlocking opens every sealed file, so a damaged or swapped file is
+    found before anyone competes.
+  - It also compares `event.json` with the sealed copy of the rules: an
+    edited time limit or tier limit is refused, and the message names
+    the setting. Settings that a newer app version added after the event
+    was sealed are ignored, so an app update doesn't break a sealed event.
+  - A changed template is refused too: a template holding a model would
+    be a head start.
+  - Once loaded, each key is measured again and compared with the
+    prepared metrics. A difference over 0.001% is logged (it would mean
+    SolidWorks versions compute differently).
 - **Drawings** are decrypted to memory and rendered from an in-memory
-  stream, so no plaintext ever touches disk.
+  stream, so no plaintext ever touches disk. The process video gets the
+  same bytes.
 - **Key parts** are decrypted to a temp file just long enough to load
   their bodies into SolidWorks memory (`Body2.Copy`, as the macro's
   `LoadGeom` does). The file is deleted immediately and the temporary
   bodies are held for the whole session. If SolidWorks restarts, they are
   reloaded the same way.
+  - The files go in `%TEMP%\smc-keys-<random>\<random>.SLDPRT`, with
+    random names because SolidWorks shows a file name as the document
+    title.
+  - Their folder is swept at the next start if a crash left it.
+  - SolidWorks makes the folder of each document it opens its working
+    directory, which locks the folder. The app puts the working
+    directory back afterwards (section 8).
+- A plain event (drawings and keys as ordinary files, as M2 used and
+  `make-sample-event` makes) still runs, without a password, for
+  development and rehearsals. The station logs that it isn't sealed.
 
 ### 4.3 `station.json` [Design]
 
@@ -554,6 +588,7 @@ every change; hundreds of rows take microseconds.
 | **Must be the app's part** | The app grades only the `ModelDoc2` it created, and `SMC_AttemptId` must equal the attempt ID. | Hard |
 | **No imported geometry** | Walk the feature tree (recursively, as the macro does). Any type in `forbiddenFeatureTypes` (`Imported`, `BaseBody`, `Stock` = Insert Part / derived part), or any entry from `Extension.ListExternalFileReferences`. | Hard |
 | **Feature-tree record** | Stored per stage: name, `GetTypeName2`, `DateCreated` for every non-template feature, plus totals. Soft flags: a feature created before the attempt started; total time below `minPlausibleSeconds`. | Soft |
+| **Other documents opened** (added in M3) | While the clock runs, the station polls SolidWorks' open documents every 0.5 s. Any saved document that wasn't open when the part started is recorded once. Anything from the contest's own folders is hard: another entrant's part or overlay, a key, a decrypted key. | Hard for contest files, soft for anything else |
 
 - **Hard**: the attempt status becomes `DQ-Integrity`, which hides it
   from the leaderboard until an admin reinstates or confirms it. The
@@ -575,6 +610,48 @@ every change; hundreds of rows take microseconds.
   - Pasted sketches are not yet probed.
 - Copy-pasted features can't be detected reliably. The feature record
   and timestamps are the admin's evidence.
+
+**M3 additions.**
+- **`DateCreated` soft check.** A feature dated more than 60 s before the
+  attempt started is flagged, e.g. a part built beforehand and given the
+  attempt's ID.
+  - Template features are excluded: their names are recorded when the
+    part is created, and each is marked `template` in the record. So are
+    tree items such as the material, folders and lights; the material
+    item keeps the template's date after it is renamed.
+  - Dates that can't be parsed are logged, not flagged.
+- **Template guard.** Start refuses a template that already holds a
+  body.
+- **Recent Documents hygiene.** SolidWorks puts every document opened with
+  `OpenDoc6`, or saved with a plain `SaveAs`, on its Recent Documents
+  list. The M2 runs filled the dev PC's list with keys, overlay parts
+  (which hold the key's bodies) and other entrants' parts, two clicks
+  away for the next participant. The `probe-recent` verb measured it:
+
+  | Call | On the Recent list? |
+  |---|---|
+  | `NewDocument` + `SaveAs` | yes |
+  | `SaveAs` with `swSaveAsOptions_Copy` | no |
+  | `OpenDoc7` with `AddToRecentDocumentList = DontAdd` | no |
+  | `Save3` of an open document | no |
+  | `OpenDoc6` (even read-only) | yes |
+
+  So the app opens every part with `OpenDoc7` and "don't add", and saves
+  new parts as copies:
+  - The attempt part is created, saved as a copy and reopened.
+  - The overlay part is saved as a copy.
+  - The end-to-end test checks the list before and after a run.
+- **Working directory.** Opening a document makes its folder SolidWorks'
+  working directory. That locks the folder, and the File > Open dialog can
+  start there. The app restores the working directory it found after
+  every open: keys, the attempt part, a reopen, and grading. If that
+  directory was itself a contest folder, the user's Documents is used.
+- **Known gap.** SolidWorks still adds each opened document's folder to
+  its Recent Folders list (`OpenDoc7` has no flag for that). Finished
+  attempts' parts stay readable in `data\`: anyone who browses there
+  with File > Open can open them. Opening one is caught by the hard
+  check above, so it is detected, not prevented. Section 16.3 proposes
+  encrypting finished parts at rest.
 
 ---
 
@@ -716,7 +793,38 @@ Opened with **Ctrl+Shift+A** and the event admin password.
 | Attempts | List and filter, view details including the feature record and overlay, void / reinstate / confirm DQ, add notes, release a duplicate reservation, abort the current attempt, credit downtime |
 | Leaderboard | Freeze / reveal |
 | Data | Export CSV (all fields including contact, UTF-8 with BOM for Excel), Sync to/from USB, open data folder, **purge contact details** after the event (results are kept, contacts removed) |
-| Prepare Event | Pick name, stages (PDF + key SLDPRT each), template, time limit, tiers, README and admin password. The tool computes key metrics through SolidWorks, self-grades each key, seals the assets, and writes `events/<id>/`. That folder is copied to every PC. |
+| Prepare Event | Pick name, stages (PDF + key SLDPRT each), template, time limit, tiers, README and admin password. The tool computes key metrics through SolidWorks, self-grades each key, seals the assets, and writes `events/<id>/`. That folder is copied to every PC. **Done in M3**, ahead of the admin panel: see below. |
+
+**Prepare Event in M3.**
+- It is its own window, `SpeedModelingContest.exe prepare [plainEventFolder]`.
+  The station also offers it when it can't load an event.
+- It has a command-line twin, `prepare-event <plainEventFolder>
+  --password-file <file>`, for scripts and tests. The password comes from
+  a file so it never appears in the process list.
+- What it does:
+  1. Checks each PDF renders.
+  2. Loads and self-grades each key: it must come out Tier 1 against
+     itself with full overlap.
+  3. Warns about keys with integrity flags or no material.
+  4. Seals everything into `events\<id>.preparing`.
+  5. Proves that folder unlocks with the password and decrypts to the
+     same bytes, then moves it into place.
+- An existing event folder is replaced only when asked, and then it is
+  renamed `<id>.replaced-<time>`, never deleted.
+- The window can load the settings from an existing `event.json`. For a
+  sealed one, staff choose the drawings and keys again. "Use this event on
+  this station" rewrites `station.json`.
+- The password needs at least 8 characters and can't be recovered. If it
+  is lost, the event is prepared again.
+
+**Staff password on the station (M3).**
+- A sealed event opens on an Unlock screen. The derived keys stay in
+  memory until the app exits.
+- After that, quitting (Ctrl+Shift+Q, Alt+F4 or the close button),
+  aborting an attempt (Ctrl+Shift+X) and diagnostics (Ctrl+Shift+D) each
+  ask for the event password in an overlay. A participant can't reach
+  the desktop or end an attempt.
+- A plain event asks for nothing.
 
 Every admin action is appended to `attempt.admin.history` with time and
 station, and travels with the attempt package.
@@ -822,6 +930,17 @@ report to the clipboard, like the macro's `ReportFailure`.
   the station save each screen as a PNG with `RenderTargetBitmap`. That
   works while the workstation is locked, when screen captures come out
   blank.
+  - Since M3 the script also covers sealed events:
+    - it seals the sample with `prepare-event`;
+    - it unlocks the station with a wrong, then the right, password;
+    - `robot peek` opens another entrant's part mid-attempt, which must
+      hold the result;
+    - quitting needs the staff password;
+    - `recent-files` before and after the run checks that nothing reached
+      SolidWorks' Recent list;
+    - a tamper run edits a sealed `event.json`, which must be refused.
+  - The Prepare Event window saves its whole form as a PNG with the same
+    `SMC_SNAPSHOTS` hook.
 - **Event rehearsal checklist** in `docs/`: unlock, self-test, three
   dummy entrants per mode, crash drills, USB round trip.
 
@@ -952,6 +1071,63 @@ M2 observations:
   - Both videos were copied to submissions.
   - The `screen` source (CopyFromScreen of the SolidWorks window) needs
     an unlocked desktop and is not yet verified live.
+
+**M3 status: done (2026-11-04).**
+- Sealed event package (4.2), Prepare Event window and CLI (13), the
+  Unlock screen and staff password (13), and the `DateCreated` soft check
+  (8).
+- Added along the way, all in section 8:
+  - the "other documents opened" check;
+  - the template guard;
+  - Recent Documents hygiene and working-directory restore.
+- Unit tests: 111 pass. The 20 new ones cover:
+  - seal round trips and tamper and swap detection;
+  - wrong passwords and labels;
+  - event.json edits after sealing, and settings added by a newer app;
+  - replace-never-delete;
+  - decrypted keys gone after Dispose;
+  - `DateCreated` in two locales;
+  - opened-document severity.
+- `prepare-event` seals the two-part sample, with both keys self-tested
+  in SolidWorks, in 2 s. The sealed folder holds only `event.json`,
+  `event.sealed` and four `.sealed` files.
+- End to end on SOLIDWORKS 2026 SP3.2 (sealed sample event, attached to
+  an already-open SolidWorks):
+
+  The main scenario took 180 s, the timed one 108 s and the tamper
+  scenario 13 s. In the timed scenario (sealed 40 s copy), Tim's part was
+  closed, the clock ran out at 40.0 s, the part was reopened and graded,
+  and he finished Tier 3, "Part 2 not reached". Quitting needed the
+  password, and nothing reached the Recent list.
+
+| Step | Result |
+|---|---|
+| Unlock with a wrong password, then the right one | refused, then idle in 4 s including the key self-test; no decrypted key file left in TEMP |
+| Jane, both parts | Tier 1, 14.3 s; drawings came from memory and appear in her process video |
+| John, Part 1 wrong, models during the brainstorm | Tier 3, 5% error |
+| John again as "(555) 123 4567" | refused |
+| Pat opens Jane's submitted part during his attempt (`robot peek`) | caught within a second; hard flag "opened ...\submissions\Jane Doe - ... Part 1.SLDPRT (a contest file)"; status DQ-Integrity; the result says "under review"; not on the leaderboard |
+| `DateCreated` check on every stage | 0 false flags; 23 template and tree features excluded per part |
+| Quit: a wrong staff password, then the right one | refused, then the station exits |
+| SolidWorks' Recent Documents list after the run | 0 new entries |
+| Tamper: `timeLimitSec` edited in a sealed event.json | unlock refused: "event.json was changed after the event was prepared (TimeLimitSec)" |
+| Prepare Event window, pre-filled from the plain sample | every field filled; mismatched passwords refused before anything starts |
+
+M3 observations:
+- The first run left the decrypted keys' folder behind (the files were
+  deleted). SolidWorks held the folder as its working directory. Fixed by
+  restoring the working directory (section 8).
+- SolidWorks' Recent Folders list still gains the attempt folders, the
+  submissions folder (once Pat opened a file there), and the
+  decrypted-key folders. The key folders are gone or empty. This is the
+  known gap in section 8.
+- **Proposed next step (M5 or sooner): close the gap.**
+  - Keep the live part in a neutral temp folder, and move it into
+    `data\` when the attempt ends.
+  - Encrypt finished parts and overlays at rest with the event key.
+  - Add a staff "export submissions" action that writes the plain
+    `<Name> - <Event> Part N.SLDPRT` files for the macro after the
+    event.
 
 ---
 
