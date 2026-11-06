@@ -56,6 +56,9 @@ namespace Smc.Core.Delivery
             return changed;
         }
 
+        /// <summary>Offers a package again at the next <see cref="Changed"/>: the host couldn't store it just now.</summary>
+        public void TryAgain(string path) => taken.Remove(path);
+
         /// <summary>Every attempt record in the inbox (for a station's leaderboard). Unreadable packages are skipped and logged once.</summary>
         public List<Attempt> Records()
         {

@@ -1,0 +1,154 @@
+SPEED MODELING CONTEST - GUIDE FOR EVENT STAFF
+==============================================
+
+Copy this whole folder to each PC. Nothing needs installing except
+SOLIDWORKS 2022 or newer. All files stay in this folder.
+
+
+1. BEFORE THE EVENT
+-------------------
+
+Prepare the event, on any PC with SOLIDWORKS:
+
+    SpeedModelingContest.exe prepare
+
+  Give the name, each part's drawing (PDF) and answer key (SLDPRT with its
+  material applied), the rules and an admin password. The tool grades each
+  key against itself and writes events\<event id>\ with everything
+  encrypted. Keep the password safe: it can't be recovered. If it's lost,
+  prepare the event again.
+
+Copy events\<event id>\ to every PC.
+
+Check each SOLIDWORKS version you will use, once:
+
+    SpeedModelingContest.exe check-solidworks
+
+  It takes a few minutes and ends with RESULT: PASSED or FAILED. The report
+  is solidworks-check\solidworks-check-report.txt.
+
+Set up each station. Edit station.json beside the app, or use the panel
+(Ctrl+Shift+A, then Station settings):
+
+    {
+      "Role": "station",
+      "StationId": "S1",
+      "Event": "events\\expo-2026",
+      "Delivery": { "Mode": "server", "ServerUrl": "http://192.168.1.50:8765" }
+    }
+
+  Give each station its own StationId. Delivery modes:
+    local         this PC only
+    server        a host PC over the network (needs ServerUrl)
+    sharedFolder  a folder every PC can reach (needs "SharedFolder")
+    usb           a stick you carry between PCs
+
+Set up the host PC, if you use one. It needs no SOLIDWORKS:
+
+    {
+      "Role": "host",
+      "StationId": "HOST",
+      "Event": "events\\expo-2026",
+      "Host": { "HttpPort": 8765 }
+    }
+
+  The first time it runs, Windows asks whether to let it on the network:
+  allow it on the venue's network. Its status line shows the address to
+  use as the stations' ServerUrl.
+
+On each contest PC:
+  - Collapse the SOLIDWORKS Task Pane, so the model has room.
+  - Clear SOLIDWORKS' Recent Documents and Recent Folders lists if anyone
+    has used this PC for contest files before.
+  - Close your own documents: the station won't touch them, but
+    participants would see them.
+
+
+2. REHEARSE
+-----------
+
+With the real PCs and network, before the doors open:
+
+  [ ] Each station and the host unlock with the password.
+  [ ] Someone competes on each station, by hand, in SOLIDWORKS:
+      sketches with dimensions, features through their dialogs, material.
+  [ ] Their result appears on the host, and on the other stations' boards.
+  [ ] They try to enter again on another station: refused.
+  [ ] Open the attempt in the admin panel: the details and overlay show.
+  [ ] Export submissions, and look at the process video: do the sketch
+      pictures show the dimensions, and the feature pictures their settings?
+  [ ] Pull the network cable mid-attempt: the attempt carries on, and the
+      idle screen shows "Results not yet delivered". Plug it back in: the
+      result arrives.
+  [ ] Close SOLIDWORKS mid-attempt: the Recovery screen appears. Resume.
+      Press Ctrl+S before you do this: Resume reopens the last save.
+  [ ] Freeze the leaderboard, then reveal it.
+  [ ] Void the rehearsal entries, or start again from a clean data folder.
+
+
+3. DURING THE EVENT
+-------------------
+
+Staff keys, on the station and the host, with the event password:
+
+    Ctrl+Shift+A   admin panel (between attempts)
+    Ctrl+Shift+U   sync with a USB stick (between attempts)
+    Ctrl+Shift+X   abort the current attempt (station)
+    Ctrl+Shift+D   diagnostics (station)
+    Ctrl+Shift+Q   quit
+
+When something goes wrong:
+
+  "Results not yet delivered: N"
+      The host or share can't be reached. The contest carries on; results
+      go when it's back. Check the cable, the host, the address.
+
+  "Host unreachable: this board may be out of date"
+      The same. Stations show the last board they had, plus their own.
+
+  "Result under review" on a participant's screen
+      A flag needs a person: for example, they opened another entrant's
+      file, or competed on two stations. Open the admin panel, read the
+      details, then Approve (it joins the board) or Disqualify.
+
+  Someone must enter again
+      Admin panel: Void their earlier entry, with a reason. They can then
+      register again.
+
+  "Already competed", but it's a new person
+      Check the email or cell number they typed. If two people share one,
+      use the other person's own. To free it instead, void the earlier entry.
+
+  Recovery screen ("this attempt is paused")
+      SOLIDWORKS or the station stopped. The clock is paused, and this time
+      isn't counted. Enter the password and choose:
+        Resume                       reopens the part from its last save
+        End and grade the last save  if they had finished
+        Abort                        the attempt doesn't count
+      Work since the participant's last Ctrl+S may be lost. Credit extra
+      time in the admin panel if that seems fair.
+
+  A station's SOLIDWORKS is stuck
+      Close it. The Recovery screen appears, and Resume starts it again.
+
+  A person's result is wrong on the board
+      Admin panel: read the details first. Disqualify, Void or Credit time.
+      Every decision is kept with the reason you type.
+
+
+4. THE AWARDS AND AFTERWARDS
+----------------------------
+
+  - Freeze the leaderboard before the final results if you want a reveal:
+    admin panel, Leaderboard and data. On a host, stations in server mode
+    follow it. For USB, sync the stick. In other modes, freeze each PC.
+  - With USB stations, do a last round with the stick, so the host has
+    every result.
+  - Export results (CSV) and Export submissions from the host, or from each
+    station if you ran without one. Submissions are named for the grading
+    macro: First Last - Event Part 1.SLDPRT.
+  - Keep the exports safe, then purge contact details: admin panel, type
+    PURGE. Results stay, and purged people still can't enter again. Purge on
+    the host and on each station. It can't be undone.
+  - The data folder keeps the results. It holds names and, until you purge,
+    contact details: delete it from PCs that aren't yours.

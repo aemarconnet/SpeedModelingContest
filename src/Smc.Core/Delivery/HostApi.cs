@@ -61,7 +61,7 @@ namespace Smc.Core.Delivery
                 var id = path.Substring((Prefix + "attempts/").Length);
                 var outcome = store.Ingest(id, r.Body, "station " + station + " (" + r.Remote + ")");
                 if (outcome.Result == IngestResult.New || outcome.Result == IngestResult.Updated) Ingested?.Invoke(outcome);
-                var status = outcome.Result == IngestResult.New ? 201 : outcome.Result == IngestResult.Rejected ? 422 : 200;
+                var status = outcome.Result == IngestResult.New ? 201 : outcome.Result == IngestResult.Rejected ? 422 : outcome.Result == IngestResult.Busy ? 503 : 200;
                 return HttpResponseData.Json(status, new { result = outcome.Result.ToString(), message = outcome.Message });
             }
 

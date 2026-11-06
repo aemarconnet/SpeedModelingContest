@@ -181,8 +181,17 @@ namespace Smc.App.Host
                     var list = new List<IngestOutcome>();
                     foreach (var (id, path) in i.Changed())
                     {
-                        try { list.Add(s.Ingest(id, File.ReadAllBytes(path), "shared folder")); }
-                        catch (IOException ex) { Log.Warn("Reading " + path + ": " + ex.Message); }
+                        try
+                        {
+                            var outcome = s.Ingest(id, File.ReadAllBytes(path), "shared folder");
+                            if (outcome.Result == IngestResult.Busy) i.TryAgain(path);
+                            list.Add(outcome);
+                        }
+                        catch (IOException ex)
+                        {
+                            i.TryAgain(path); // still being written, or the share dropped for a moment
+                            Log.Warn("Reading " + path + ": " + ex.Message);
+                        }
                     }
                     return list;
                 });
@@ -211,9 +220,10 @@ namespace Smc.App.Host
                 if (fresh.Count > 0) lastResultUtc = DateTime.UtcNow;
                 var newest = fresh.Select(o => o.Attempt).Where(a => a != null && Leaderboard.IsRanked(a!)).OrderBy(a => a!.FinishedUtc).LastOrDefault();
                 var refused = r.Count(IngestResult.Rejected);
+                var busy = r.Count(IngestResult.Busy);
                 window.Show(Screens.Message("USB sync done",
                     r.Count(IngestResult.New) + " new result(s), " + r.Count(IngestResult.Updated) + " updated, " + (r.Count(IngestResult.Same) + r.Count(IngestResult.Older)) + " already here" +
-                    (refused > 0 ? ", " + refused + " refused (see the log)" : "") + ". The stick now carries this leaderboard back to the stations.",
+                    (refused > 0 ? ", " + refused + " refused (see the log)" : "") + (busy > 0 ? ", " + busy + " not stored yet: sync again" : "") + ". The stick now carries this leaderboard back to the stations.",
                     ("OK", () => { highlight = newest?.AttemptId; ShowBoard(); if (newest != null) ShowBanner(newest); }, true)));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)

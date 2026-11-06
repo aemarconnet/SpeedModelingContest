@@ -528,14 +528,17 @@ the result is shown.
 
 - Build against the 2026 interop with *Embed Interop Types = false*, and
   ship the interop DLLs.
-- Call early-bound only members documented as available in SW 2018 or
-  earlier (`OpenDoc6`, `NewDocument`, `CreateMassProperty`,
-  `Body2.Copy`/`Operations2`/`ApplyTransform`, `GetMassProperties`,
-  `Feature.DateCreated`, `GetTypeName2`). Anything newer is late-bound
-  through `dynamic`, with a fallback, mirroring the macro's late-bound
-  pattern.
-- `Smc.Grading.Tests` runs on every SolidWorks version available before
-  an event.
+- The first plan was to call early-bound only members documented as
+  available in SW 2018 or earlier, and to late-bind anything newer through
+  `dynamic`. **The code doesn't do that.** Calls such as `OpenDoc7`,
+  `GetRunningCommandInfo`, `GetVisibleBox`, `GetRecentFiles` and
+  `SetCurrentWorkingDirectory` are early-bound against the 2026 interop, with
+  try/catch or a fallback where a station can carry on without them.
+- Nothing has been run on a version older than 2026 yet, so 2022-2025 are
+  **unverified**. `check-solidworks` (M6) is the test: it tries the calls a
+  station relies on, then builds and grades the regression parts. Run it on
+  every SolidWorks version in use before an event. A failure there means
+  fixing the code for that version, or raising the minimum.
 
 ### 6.3 Part session lifecycle
 
@@ -1098,8 +1101,9 @@ report to the clipboard, like the macro's `ReportFailure`.
     - a tamper run edits a sealed `event.json`, which must be refused.
   - The Prepare Event window saves its whole form as a PNG with the same
     `SMC_SNAPSHOTS` hook.
-- **Event rehearsal checklist** in `docs/`: unlock, self-test, three
-  dummy entrants per mode, crash drills, USB round trip.
+- **Event rehearsal checklist:** section 2 of `src/Smc.App/STAFF-GUIDE.TXT`,
+  which ships beside the app: unlock, an entrant on each station, a refused
+  second entry, the network and crash drills, and freeze/reveal.
 
 ### 16.3 Milestones
 
@@ -1433,6 +1437,53 @@ M5 observations:
   that SolidWorks running when it quits.
 - Not built: pinned top 3 (section 12), the "choose event" control (section
   13), and holding an attempt in memory on a full disk (section 15).
+
+**M6 status: not finished (2026-11-05).** What one PC could do is done. The
+rest needs other PCs and people.
+
+Done:
+- `check-solidworks` tries the station's API calls and grades the regression
+  parts. On 2026 SP3.2 every call and all 13 variants pass, in 71 s.
+- `STAFF-GUIDE.TXT` ships beside the app: preparing an event, a rehearsal
+  checklist, a problem table, and the awards.
+- `licenses\` holds the texts for PDFium and the libraries inside `pdfium.dll`
+  (from the `chromium/8138` release of pdfium-binaries, whose DLL is identical
+  to the one the app ships), Apache 2.0, Newtonsoft.Json and SOLIDWORKS. The
+  list of libraries is the publisher's; the DLL wasn't audited independently.
+  The NuGet package says Apache-2.0 while the release's own LICENSE file is
+  MIT, so both texts are bundled.
+- Unit tests: 159 pass.
+
+Scripted rehearsal on the final build, on one PC with a robot modeling
+through the API and the host on 127.0.0.1:
+
+| Scenario | Result | What it covered |
+|---|---|---|
+| server | pass | two stations and a host; duplicates refused; host away and back, outbox drained; second entry held for review |
+| shared | pass | stations ranking from the share, duplicate refused, host taking results in |
+| usb | pass | stick from station to host and back; duplicate refused from the host's list |
+| review | pass | approve, void, a re-send doesn't undo them, freeze and reveal, CSV, export, purge |
+| recovery | pass | SolidWorks killed (resume, abort), station killed (resume, end and grade, abort); no plain files left at rest |
+
+M6 found:
+- Sealing a second event straight after the first failed with "access denied"
+  on the final folder move. It happened once and the cause isn't confirmed:
+  probably antivirus or indexing holding fresh files, or SolidWorks exiting.
+  Moves now retry for 10 s. The retry is tested against a held file, but the
+  original failure wasn't reproduced.
+- The same weakness at the host: a locked folder made it refuse a good result
+  as "Rejected", and the station would then stop sending it. It now reports
+  Busy (HTTP 503), keeps what it had, and the station, share or stick sends it
+  again. Unit-tested only.
+
+Still needed:
+- **Other SolidWorks versions.** Only 2026 is on the dev PC, so 2022-2025 are
+  unverified (6.2). Run `check-solidworks` on each.
+- **A rehearsal with people:** the checklist in the staff guide, on real PCs
+  and a real network. Not yet covered by anything: a host on the network
+  rather than 127.0.0.1, the firewall prompt, a real share and stick, a person
+  modeling after Resume, and whether dimensions show in the sketch shots.
+- The Marconnet style guide, for the interim colours.
 
 ---
 

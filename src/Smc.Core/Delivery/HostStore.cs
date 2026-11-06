@@ -27,6 +27,9 @@ namespace Smc.Core.Delivery
 
         /// <summary>Not a valid package for this event (changed, another event's, unreadable).</summary>
         Rejected,
+
+        /// <summary>A good package the host couldn't store just now (a locked file, a full disk): send it again.</summary>
+        Busy,
     }
 
     public sealed class IngestOutcome
@@ -43,7 +46,7 @@ namespace Smc.Core.Delivery
         public string AttemptId { get; }
         public string Message { get; }
         public Attempt? Attempt { get; }
-        public bool Accepted => Result != IngestResult.Rejected;
+        public bool Accepted => Result != IngestResult.Rejected && Result != IngestResult.Busy;
     }
 
     /// <summary>What a station sends to reserve a contact (DESIGN.md 10, 11): no contact details.</summary>
@@ -83,10 +86,14 @@ namespace Smc.Core.Delivery
         private readonly Dictionary<string, Registration> registry; // by contact hash
         private readonly Dictionary<string, DateTime> stationsSeen = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
-        public HostStore(AttemptStore store, EventPackage ev)
+        private readonly TimeSpan? moveRetry;
+
+        /// <param name="moveRetry">How long to keep trying when a folder is locked (default 10 s; tests use less).</param>
+        public HostStore(AttemptStore store, EventPackage ev, TimeSpan? moveRetry = null)
         {
             Store = store;
             this.ev = ev;
+            this.moveRetry = moveRetry;
             registry = LoadRegistry();
             foreach (var a in store.LoadAll()) Seen(a.StationId, a.FinishedUtc ?? a.StartedUtc);
         }
@@ -150,20 +157,35 @@ namespace Smc.Core.Delivery
                     if (Directory.Exists(final))
                     {
                         var old = Path.Combine(IncomingFolder, attemptId + "-old-" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                        Directory.Move(final, old);
-                        Directory.Move(staging, final);
+                        DeliveryPaths.MoveDirectory(final, old, moveRetry);
+                        try
+                        {
+                            DeliveryPaths.MoveDirectory(staging, final, moveRetry);
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            DeliveryPaths.MoveDirectory(old, final, moveRetry); // keep what we had
+                            throw;
+                        }
                         TryDelete(old);
                     }
                     else
                     {
-                        Directory.Move(staging, final);
+                        DeliveryPaths.MoveDirectory(staging, final, moveRetry);
                     }
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
+                catch (InvalidDataException ex)
                 {
                     TryDelete(staging);
-                    Log.Warn("Couldn't store the result for " + attemptId + " from " + source + ": " + ex.Message);
+                    Log.Warn("Refused the result for " + attemptId + " from " + source + ": " + ex.Message);
                     return new IngestOutcome(IngestResult.Rejected, attemptId, ex.Message);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // A good package, a passing problem here: the sender must try again, not give up on it.
+                    TryDelete(staging);
+                    Log.Warn("Couldn't store the result for " + attemptId + " from " + source + " yet: " + ex.Message);
+                    return new IngestOutcome(IngestResult.Busy, attemptId, ex.Message);
                 }
 
                 FlagDuplicates(record);

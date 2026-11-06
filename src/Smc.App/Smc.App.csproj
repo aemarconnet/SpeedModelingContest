@@ -29,6 +29,13 @@
           CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Update="README.TXT" CopyToOutputDirectory="PreserveNewest" />
     <None Update="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="STAFF-GUIDE.TXT" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Licence texts travel with the app, copied unchanged from their sources (DESIGN.md M6). -->
+    <None Include="$(NuGetPackageRoot)newtonsoft.json\13.0.4\LICENSE.md" Link="licenses\Newtonsoft.Json-LICENSE.md"
+          CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(SolidWorksApiDir)\redist.txt" Link="licenses\SOLIDWORKS-redist.txt"
+          CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="licenses\**\*" Link="licenses\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\samples\*.pdf" Link="samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

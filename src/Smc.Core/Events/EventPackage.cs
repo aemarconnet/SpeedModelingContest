@@ -315,8 +315,8 @@ namespace Smc.Core.Events
             }
 
             if (Directory.Exists(target))
-                Directory.Move(target, target + ReplacedSuffix + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
-            Directory.Move(staging, target);
+                Delivery.DeliveryPaths.MoveDirectory(target, target + ReplacedSuffix + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
+            Delivery.DeliveryPaths.MoveDirectory(staging, target);
             return target;
         }
     }

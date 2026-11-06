@@ -18,8 +18,15 @@ integrity checks), **M3** (sealed events, the Prepare Event tool and the
 staff password), **M4** (results between PCs by network host, shared
 folder or USB stick, and the host's audience leaderboard) and **M5** (the
 admin panel, crash recovery, and parts kept encrypted on the station) are
-done. Next is M6: field readiness. See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
-[docs/DESIGN.md](docs/DESIGN.md); section 16.3 lists the milestones.
+done. **M6** (field readiness) needs people and PCs to finish: so far the app
+has run only on SOLIDWORKS 2026, and only in scripted rehearsals on one PC.
+See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
+[docs/DESIGN.md](docs/DESIGN.md); section 16.3 lists the milestones and what
+M6 still needs.
+
+**Running an event?** Read [STAFF-GUIDE.TXT](src/Smc.App/STAFF-GUIDE.TXT),
+which ships beside the app: preparing the event, a rehearsal checklist, what
+to do when something goes wrong, and the awards.
 
 ## Build
 
@@ -187,6 +194,7 @@ counted, and the record says what happened.
 | `SpeedModelingContest.exe spike-pdf <drawing.pdf> <outDir> [--width 1600] [--out r.json]` | Renders every sheet to PNG with the viewer's renderer |
 | `SpeedModelingContest.exe grade --key k.SLDPRT --part p.SLDPRT [--overlay-dir d] [--out r.json]` | Grades one part against a key: tier, mass/volume error, 3D shape overlap, integrity notes; optionally writes the colour-coded difference part and a PNG |
 | `SpeedModelingContest.exe test-grading <folder> [--rebuild] [--out r.json]` | Builds the regression parts through the SOLIDWORKS API (key plus 13 variants with known answers) and grades them all; exit code 0 only if every one lands where expected |
+| `SpeedModelingContest.exe check-solidworks [folder]` | Run once on each SOLIDWORKS version before an event: tries the API calls a station relies on, then builds and grades the regression parts. Writes `solidworks-check\solidworks-check-report.txt`; exit code 0 only if nothing failed |
 | `SpeedModelingContest.exe version` | Prints the version |
 
 ## Repository layout

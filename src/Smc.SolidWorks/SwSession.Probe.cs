@@ -79,6 +79,103 @@ namespace Smc.SolidWorks
         });
 
         /// <summary>
+        /// Field check (the `check-solidworks` CLI verb, DESIGN.md 6.2): every SolidWorks call the
+        /// station leans on, on a part it creates in <paramref name="folder"/> and closes again.
+        /// One line per call, starting PASS or FAIL. Touches no other document.
+        /// </summary>
+        public Task<List<string>> ProbeStationCallsAsync(string folder) => worker.Run(() =>
+        {
+            var c = Connect(allowLaunch: true);
+            var app = c.App;
+            var lines = new List<string>();
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, "check-part.SLDPRT");
+            if (File.Exists(path)) File.Delete(path);
+
+            bool Step(string what, Func<string> call)
+            {
+                try
+                {
+                    lines.Add("PASS  " + what + Detail(call()));
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    lines.Add("FAIL  " + what + ": " + ex.Message);
+                    return false;
+                }
+            }
+            string Detail(string s) => s.Length > 0 ? ": " + s : "";
+
+            Step("Version is supported", () =>
+            {
+                RequireSupported(c);
+                return c.Revision?.ToString() ?? c.RevisionText;
+            });
+            // Right after a launch this call can fault for a moment. The contest never needs it: only this check does.
+            List<string>? TryRecent()
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    try { return Recent(app); }
+                    catch (System.Runtime.InteropServices.COMException) { System.Threading.Thread.Sleep(2000); }
+                }
+                return null;
+            }
+            var recentBefore = TryRecent();
+            ModelDoc2? doc = null;
+            var made = Step("New part from the default template, saved as a copy", () =>
+            {
+                var template = app.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart);
+                var blank = app.NewDocument(template, 0, 0, 0) as ModelDoc2 ?? throw new GradingException("NewDocument returned nothing for " + template);
+                int e = 0, w = 0;
+                blank.Extension.SaveAs(path, 0, (int)(swSaveAsOptions_e.swSaveAsOptions_Silent | swSaveAsOptions_e.swSaveAsOptions_Copy), null, ref e, ref w);
+                app.CloseDoc(blank.GetTitle());
+                if (!File.Exists(path)) throw new IOException("no file written (error " + e + ")");
+                return "";
+            });
+            if (made && Step("Open a part off the Recent list", () => { doc = Documents.Open(app, path, readOnly: false); return ""; }))
+            {
+                var d = doc!;
+                Step("Main window handle", () => app.Frame() is Frame f && f.GetHWndx64() != 0 ? "" : throw new InvalidOperationException("no frame"));
+                Step("Open sketch and feature count", () => { d.GetActiveSketch2(); return d.FeatureManager.GetFeatureCount(false) + " features"; });
+                Step("Feature list with names, types and dates", () => FeatureLog.Read(d, Array.Empty<string>()).Features.Count + " read");
+                Step("Running command and PropertyManager title", () => { app.GetRunningCommandInfo(out var id, out var title, out _); return "command " + id + (string.IsNullOrEmpty(title) ? "" : ", " + title); });
+                Step("List of open documents", () => app.GetDocuments() is object[] all && all.OfType<ModelDoc2>().Any() ? "" : throw new InvalidOperationException("the open part isn't listed"));
+                Step("Custom property", () =>
+                {
+                    d.Extension.CustomPropertyManager[""].Add3("SMC_Check", (int)swCustomInfoType_e.swCustomInfoText, "1", (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
+                    return "";
+                });
+                Step("View image (the locked-PC fallback for process shots)", () =>
+                {
+                    var bmp = Path.Combine(folder, "check-view.bmp");
+                    var (w, h) = OverlayPartWriter.ViewSize(d);
+                    d.SaveBMP(bmp, w, h);
+                    if (!File.Exists(bmp)) throw new IOException("no image written");
+                    File.Delete(bmp);
+                    return "";
+                });
+                Step("Working directory restored", () => { RestoreWorkingDirectory(app); return ""; });
+                Step("Close the part", () => { app.CloseDoc(d.GetTitle()); return ""; });
+            }
+            var recentAfter = TryRecent();
+            if (recentBefore == null || recentAfter == null)
+            {
+                lines.Add("SKIP  Nothing added to the Recent Documents list: SolidWorks wouldn't give the list; check it by eye");
+            }
+            else
+            {
+                Step("Nothing added to the Recent Documents list", () =>
+                {
+                    var added = recentAfter.Except(recentBefore, StringComparer.OrdinalIgnoreCase).ToList();
+                    return added.Count == 0 ? "" : throw new InvalidOperationException("added: " + string.Join(", ", added.Select(Path.GetFileName)));
+                });
+            }
+            return lines;
+        });
+
+        /// <summary>
         /// The documents SolidWorks has open, as the station's integrity check sees them
         /// (the `open-docs` CLI verb): one line each with visibility and path. Read-only.
         /// </summary>

@@ -192,6 +192,43 @@ namespace Smc.Core.Tests
         }
 
         [Fact]
+        public void ALockedFolderMeansTryAgainNotRefusedAndKeepsWhatTheHostHad()
+        {
+            var ev = SealedEvent(dir);
+            var station = new AttemptStore(Path.Combine(dir, "station"));
+            var host = new HostStore(new AttemptStore(Path.Combine(dir, "host")), ev, TimeSpan.FromMilliseconds(300));
+            var a = Finished(station, ev.Config.EventId, "Jane Doe", "jane@example.com", "S1", DateTime.UtcNow);
+            Assert.Equal(IngestResult.New, host.Ingest(a.AttemptId, Pack(ev, station, a), "test").Result);
+            station.Save(a);
+            var newer = Pack(ev, station, a);
+
+            // Something (antivirus, an indexer) holds a file in the host's copy.
+            var locked = Path.Combine(host.Store.AttemptsFolder, a.AttemptId, "stage1.SLDPRT");
+            using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var outcome = host.Ingest(a.AttemptId, newer, "test");
+                Assert.Equal(IngestResult.Busy, outcome.Result);
+                Assert.False(outcome.Accepted);
+            }
+            Assert.True(File.Exists(locked));
+            Assert.Equal(IngestResult.Updated, host.Ingest(a.AttemptId, newer, "test").Result); // sent again: fine
+        }
+
+        [Fact]
+        public void AMoveWaitsOutABriefLock()
+        {
+            var from = Path.Combine(dir, "fresh");
+            Directory.CreateDirectory(from);
+            var file = Path.Combine(from, "scanned.txt");
+            File.WriteAllText(file, "x");
+            var scanner = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
+            using (var release = new Timer(_ => scanner.Dispose(), null, 400, Timeout.Infinite))
+                DeliveryPaths.MoveDirectory(from, Path.Combine(dir, "moved"), TimeSpan.FromSeconds(10));
+            Assert.True(File.Exists(Path.Combine(dir, "moved", "scanned.txt")));
+            scanner.Dispose();
+        }
+
+        [Fact]
         public void ABadPackageIsRejectedWithoutTouchingTheStore()
         {
             var ev = SealedEvent(dir);

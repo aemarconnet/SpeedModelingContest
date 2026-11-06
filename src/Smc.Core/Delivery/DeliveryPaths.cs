@@ -40,6 +40,27 @@ namespace Smc.Core.Delivery
         }
 
         /// <summary>
+        /// Moves a folder, retrying for a while: antivirus or the search indexer can hold freshly
+        /// written files for a moment, and Windows then refuses the move. Throws if it never works.
+        /// </summary>
+        public static void MoveDirectory(string from, string to, TimeSpan? retryFor = null)
+        {
+            var until = DateTime.UtcNow + (retryFor ?? TimeSpan.FromSeconds(10));
+            while (true)
+            {
+                try
+                {
+                    Directory.Move(from, to);
+                    return;
+                }
+                catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) && DateTime.UtcNow < until)
+                {
+                    System.Threading.Thread.Sleep(250);
+                }
+            }
+        }
+
+        /// <summary>
         /// Writes a file so readers never see half of it: a temp file beside it, then a rename
         /// (replacing an older copy).
         /// </summary>

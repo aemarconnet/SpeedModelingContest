@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -60,6 +62,8 @@ namespace Smc.App
                         return 0;
                     case "prepare-event":
                         return PrepareEvent(args);
+                    case "check-solidworks":
+                        return CheckSolidWorks(args);
                     default:
                         Usage();
                         return 2;
@@ -84,6 +88,7 @@ namespace Smc.App
             Console.WriteLine("  SpeedModelingContest.exe robot part1|part1-ui|part2|wrong|close|peek --doc <work.SLDPRT> [--open <file>]   (test hook: models into, or closes, that open part; part1-ui uses a real Boss-Extrude PropertyManager; peek opens another file)");
             Console.WriteLine("  SpeedModelingContest.exe recent-files                (SolidWorks' Recent Documents list)");
             Console.WriteLine("  SpeedModelingContest.exe open-docs                   (documents open in SolidWorks, as the integrity check sees them)");
+            Console.WriteLine("  SpeedModelingContest.exe check-solidworks [folder]   (run once per SolidWorks version: every call the station uses, plus the grading regression; writes a report)");
             Console.WriteLine("  SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--password-file <file>] [--out video.mp4]   (rebuilds the process video from its shots)");
             Console.WriteLine("  SpeedModelingContest.exe prepare-event <plainEventFolder> --password-file <file> [--out <eventsFolder>] [--id <eventId>] [--name <name>] [--replace] [--use]");
             Console.WriteLine("                                                    (seals a plain event: drawings, keys and rules, DESIGN.md 13)");
@@ -197,6 +202,40 @@ namespace Smc.App
         private static readonly string AppFolder = AppDomain.CurrentDomain.BaseDirectory;
 
         // Support probe: which ways of saving and opening parts reach SolidWorks' Recent Documents list.
+        // One run per SolidWorks version (DESIGN.md 6.2, M6): every call the station leans on, then
+        // the grading regression. Writes a report to send back. Exit code 0 only if all pass.
+        private static int CheckSolidWorks(string[] args)
+        {
+            var folder = Path.GetFullPath(args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal) ? args[1] : Path.Combine(AppFolder, "solidworks-check"));
+            var lines = new List<string> { "Speed Modeling Contest " + AppInfo.Version + " SOLIDWORKS check, " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + ", on " + Environment.OSVersion };
+            bool ok;
+            using (var session = new SwSession())
+            {
+                try
+                {
+                    lines.AddRange(session.ProbeStationCallsAsync(Path.Combine(folder, "calls")).GetAwaiter().GetResult());
+                    ok = !lines.Any(l => l.StartsWith("FAIL", StringComparison.Ordinal));
+                    var report = session.TestGradingAsync(Path.Combine(folder, "grading"), true, false).GetAwaiter().GetResult();
+                    lines.Add("");
+                    lines.Add("Grading regression on " + report.SolidWorks + ":");
+                    lines.AddRange(report.Results.Select(r => (r.Passed ? "PASS  " : "FAIL  ") + r.Name + ": wanted Tier " + r.ExpectedTier + ", got " + (r.Report != null ? r.Report.Verdict.Tier.ToString(CultureInfo.InvariantCulture) : "-") + (r.Passed ? "" : " (" + r.Problem + ")")));
+                    ok = ok && report.Passed;
+                }
+                finally
+                {
+                    session.ExitIfLaunchedAsync().GetAwaiter().GetResult();
+                }
+            }
+            lines.Add("");
+            lines.Add(ok ? "RESULT: PASSED" : "RESULT: FAILED");
+            foreach (var l in lines) Console.WriteLine(l);
+            Directory.CreateDirectory(folder);
+            var reportPath = Path.Combine(folder, "solidworks-check-report.txt");
+            File.WriteAllLines(reportPath, lines);
+            Console.WriteLine("Report: " + reportPath);
+            return ok ? 0 : 1;
+        }
+
         private static int ProbeRecent(string[] args)
         {
             var folder = Path.GetFullPath(args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal) ? args[1] : Path.Combine(Path.GetTempPath(), "smc-probe-recent"));

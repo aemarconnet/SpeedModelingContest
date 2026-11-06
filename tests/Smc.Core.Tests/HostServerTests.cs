@@ -101,6 +101,22 @@ namespace Smc.Core.Tests
         }
 
         [Fact]
+        public void ABusyHostMakesTheStationKeepItsResult()
+        {
+            var station = new AttemptStore(Path.Combine(dir, "s1"));
+            var jane = DeliveryTests.Finished(station, ev.Config.EventId, "Jane Doe", "jane@example.com", "S1", DateTime.UtcNow);
+            using (var busyServer = new HostServer(0, _ => HttpResponseData.Json(503, new { result = "Busy" }), "127.0.0.1"))
+            using (var c = new ServerClient("http://127.0.0.1:" + StartAndPort(busyServer), ev.NetworkKey, "S1"))
+                Assert.Equal(DeliveryOutcome.Retry, c.PutAttempt(jane.AttemptId, AttemptPackage.Pack(ev, station.FolderFor(jane.AttemptId), jane)));
+        }
+
+        private static int StartAndPort(HostServer s)
+        {
+            s.Start();
+            return s.Port;
+        }
+
+        [Fact]
         public async Task AFrozenHostGivesStationsNoRows()
         {
             var station = new AttemptStore(Path.Combine(dir, "s1"));

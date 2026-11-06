@@ -1,19 +1,42 @@
 Speed Modeling Contest - third-party components
 ================================================
 
+The full licence texts are in the licenses folder beside this file.
+
 PDFium (pdfium.dll)
-  PDF rendering engine from the Chromium project.
-  Licence: BSD 3-Clause and Apache License 2.0.
+  PDF rendering engine from the Chromium project, version 159.0.8138.
+  Licence: BSD 3-Clause and Apache License 2.0
+  (licenses\pdfium-libraries\pdfium.txt).
   Source: https://pdfium.googlesource.com/pdfium/
-  Pre-built binaries: https://github.com/bblanchon/pdfium-binaries
-  (NuGet bblanchon.PDFium.Win32 159.0.8138, Apache-2.0)
+
+  pdfium.dll also contains these libraries, under their own licences. The
+  texts are in licenses\pdfium-libraries, as published with this PDFium build:
+    Abseil             abseil.txt
+    Anti-Grain Geometry agg23.txt
+    Dragonbox          dragonbox-Apache2-LLVM.txt, dragonbox-Boost.txt
+    fast_float         fast_float.txt
+    FreeType           freetype.txt
+    HarfBuzz           harfbuzz.txt
+    Highway            highway.txt
+    ICU                icu.txt
+    Little CMS         lcms.txt
+    libjpeg-turbo      libjpeg_turbo.ijg, libjpeg_turbo.md
+    OpenJPEG           libopenjpeg.txt
+    libpng             libpng.txt
+    LLVM libc          llvm-libc.txt
+    simdutf            simdutf.txt
+    zlib               zlib.txt
+
+Pre-built PDFium binaries
+  https://github.com/bblanchon/pdfium-binaries, release chromium/8138
+  The NuGet package bblanchon.PDFium.Win32 159.0.8138 declares Apache-2.0
+  (licenses\Apache-2.0.txt). The project's own LICENSE file, which comes with
+  the release, is MIT (licenses\pdfium-binaries-LICENSE.txt).
 
 Newtonsoft.Json (Newtonsoft.Json.dll)
-  Licence: MIT. https://github.com/JamesNK/Newtonsoft.Json
+  Licence: MIT (licenses\Newtonsoft.Json-LICENSE.md).
+  https://github.com/JamesNK/Newtonsoft.Json
 
 SOLIDWORKS API interop assemblies (SolidWorks.Interop.*.dll)
-  Redistributed unmodified as permitted by the SOLIDWORKS api\redist\redist.txt,
-  subject to the SOLIDWORKS licence terms.
-
-Full licence texts are to be bundled in a licenses\ folder before the first
-event release (DESIGN.md milestone M6).
+  Redistributed unmodified as permitted by the SOLIDWORKS api\redist\redist.txt
+  (licenses\SOLIDWORKS-redist.txt), subject to the SOLIDWORKS licence terms.
