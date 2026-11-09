@@ -27,8 +27,19 @@ Check each SOLIDWORKS version you will use, once:
   It takes a few minutes and ends with RESULT: PASSED or FAILED. The report
   is solidworks-check\solidworks-check-report.txt.
 
-Set up each station. Edit station.json beside the app, or use the panel
-(Ctrl+Shift+A, then Station settings):
+Set up the network the easy way, with the admin panel (Ctrl+Shift+A, then
+Network and settings):
+
+  On the host PC: choose "This PC is: The host" and Save. The app restarts
+  as the host; unlock it. The same tab then shows this PC's address, like
+  http://192.168.1.50:8765.
+
+  On each station: give it its own ID (S1, S2...), press "Search the
+  network", and Save. The host must be running and unlocked. If the search
+  finds nothing (some venue Wi-Fi blocks it), type the host's address and
+  press "Test the address".
+
+Or edit station.json beside the app:
 
     {
       "Role": "station",

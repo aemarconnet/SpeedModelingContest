@@ -67,6 +67,12 @@ namespace Smc.Core.Events
         /// <summary>A fixed folder used instead of looking for a removable drive (tests).</summary>
         public string UsbPath { get; set; } = "";
 
+        /// <summary>
+        /// "Search the network" asks only this address instead of broadcasting (tests: "127.0.0.1",
+        /// so nothing leaves this PC).
+        /// </summary>
+        public string SearchAddress { get; set; } = "";
+
         public bool Is(string mode) => string.Equals(Mode, mode, System.StringComparison.OrdinalIgnoreCase);
     }
 
@@ -80,5 +86,11 @@ namespace Smc.Core.Events
         /// host to this PC, for tests (no firewall prompt).
         /// </summary>
         public string ListenAddress { get; set; } = "";
+
+        /// <summary>
+        /// The UDP port where a running host answers stations' "Search the network" (and where
+        /// stations ask). 0 turns the answers off.
+        /// </summary>
+        public int DiscoveryPort { get; set; } = Smc.Core.Delivery.HostDiscovery.DefaultPort;
     }
 }

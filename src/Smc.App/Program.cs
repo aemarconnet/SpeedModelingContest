@@ -52,7 +52,26 @@ namespace Smc.App
                 code = app.Run(window);
             }
             Log.Info("UI message loop ended, Main returning " + code);
+            if (RestartWhenClosed) StartAgain();
             return code;
+        }
+
+        /// <summary>Set when staff switched this PC between host and station: start again once closed.</summary>
+        internal static bool RestartWhenClosed { get; set; }
+
+        private static void StartAgain()
+        {
+            try
+            {
+                var exe = System.Reflection.Assembly.GetEntryAssembly()!.Location;
+                // No arguments: station.json's role decides, as on a normal start.
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory, UseShellExecute = false });
+                Log.Info("Restarting with the new settings");
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+            {
+                Log.Error("Couldn't restart the app", ex);
+            }
         }
 
         private static bool IsHostPc()

@@ -47,13 +47,16 @@ namespace Smc.App.Admin
         /// <summary>The leaderboard was frozen or revealed (the shared folder's flag follows).</summary>
         public Action<bool>? FreezeChanged { get; set; }
 
-        /// <summary>At a station: its settings can be edited.</summary>
+        /// <summary>This PC's station.json, for the Network and settings tab (station and host).</summary>
         public StationConfig? Station { get; set; }
 
         public string AppFolder { get; set; } = "";
 
         // What staff asked for, acted on when the panel closes.
         public bool SettingsChanged { get; set; }
+
+        /// <summary>The role or the host's own settings changed: the app starts again with them.</summary>
+        public bool RestartRequested { get; set; }
         public bool SyncUsbRequested { get; set; }
     }
 
@@ -89,7 +92,7 @@ namespace Smc.App.Admin
             var tabs = new TabControl { Margin = new Thickness(16, 16, 16, 8), FontSize = 15 };
             tabs.Items.Add(new TabItem { Header = "Results", Content = ResultsTab() });
             tabs.Items.Add(new TabItem { Header = "Leaderboard and data", Content = DataTab() });
-            if (ctx.Station != null) tabs.Items.Add(new TabItem { Header = "Station settings", Content = SettingsTab(ctx.Station) });
+            if (ctx.Station != null) tabs.Items.Add(new TabItem { Header = "Network and settings", Content = SettingsTab(ctx.Station) });
             if (ctx.Host != null) tabs.Items.Add(new TabItem { Header = "Reservations", Content = ReservationsTab() });
 
             var dock = new DockPanel();
@@ -422,36 +425,209 @@ namespace Smc.App.Admin
             RefreshResults();
         }
 
-        // ---------------------------------------------------------------- Station settings
+        // ---------------------------------------------------------------- Network and settings
+
+        private static TextBox Input(string name, string text, double width = double.NaN) =>
+            Named(new TextBox { Text = text, FontSize = 15, Width = width, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 90, Padding = new Thickness(6, 4, 6, 4) }, name);
+
+        private static GroupBox Box(string header, UIElement content) =>
+            new GroupBox
+            {
+                Header = new TextBlock { Text = header, FontSize = 16, FontWeight = FontWeights.SemiBold },
+                Content = content,
+                Padding = new Thickness(10, 4, 10, 10),
+                Margin = new Thickness(0, 14, 0, 0),
+            };
 
         private UIElement SettingsTab(StationConfig s)
         {
-            var id = Named(new TextBox { Text = s.StationId, FontSize = 15, Padding = new Thickness(6, 4, 6, 4) }, "Station ID");
-            var mode = Named(new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left, FontSize = 15 }, "Delivery");
-            foreach (var m in new[] { DeliveryConfig.Local, DeliveryConfig.Server, DeliveryConfig.SharedFolderMode, DeliveryConfig.Usb }) mode.Items.Add(m);
-            mode.SelectedItem = mode.Items.Cast<string>().FirstOrDefault(m => s.Delivery.Is(m)) ?? DeliveryConfig.Local;
-            var url = Named(new TextBox { Text = s.Delivery.ServerUrl, FontSize = 15, Padding = new Thickness(6, 4, 6, 4) }, "Host address");
-            var share = Named(new TextBox { Text = s.Delivery.SharedFolder, FontSize = 15, Padding = new Thickness(6, 4, 6, 4) }, "Shared folder");
-            var width = Named(new TextBox { Text = s.DrawingWidthPct.ToString(CultureInfo.InvariantCulture), FontSize = 15, Width = 90, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(6, 4, 6, 4) }, "Drawing panel width (%)");
+            var wasHost = s.IsHost;
+
+            // This PC's role.
+            var asStation = Named(new RadioButton { Content = "A contest station", GroupName = "role", IsChecked = !wasHost, FontSize = 15, Margin = new Thickness(0, 4, 24, 0) }, "This PC is a contest station");
+            var asHost = Named(new RadioButton { Content = "The host: collects every station's results and shows the audience leaderboard", GroupName = "role", IsChecked = wasHost, FontSize = 15, Margin = new Thickness(0, 4, 0, 0) }, "This PC is the host");
+            var id = Input("Station ID", s.StationId, 220);
+
+            // The host: its addresses, for the stations.
+            var port = Input("Host port", s.Host.HttpPort.ToString(CultureInfo.InvariantCulture), 110);
+            port.VerticalAlignment = VerticalAlignment.Center;
+            // No fixed names: screen readers (and tests) read the addresses themselves.
+            var addressList = new TextBlock { FontSize = 15, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas, Segoe UI") };
+            var stationsUse = new TextBlock { FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+            void ShowAddresses()
+            {
+                var mine = HostDiscovery.LocalAddresses();
+                var p = int.TryParse(port.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : s.Host.HttpPort;
+                addressList.Text = mine.Count == 0
+                    ? "No network connection found. Connect this PC to the venue's network, then press Refresh."
+                    : string.Join("\n", mine.Select(a => a.Address + "   " + a.Adapter + (a.HasGateway ? "" : "  (no gateway)")));
+                var shown = !string.IsNullOrWhiteSpace(s.Host.ListenAddress) ? s.Host.ListenAddress.Trim() : mine.Count > 0 ? mine[0].Address.ToString() : "";
+                stationsUse.Text = shown.Length == 0 ? "" : "Stations connect to:  http://" + shown + ":" + p;
+            }
+            ShowAddresses();
+            port.TextChanged += (o, e) => ShowAddresses();
+            var hostCol = new StackPanel();
+            hostCol.Children.Add(Labeled("This PC's network addresses", addressList));
+            hostCol.Children.Add(stationsUse);
+            hostCol.Children.Add(Ui.Body("While this host runs and is unlocked, stations find it with Search the network. Or type the address above into each station.", 8));
+            hostCol.Children.Add(Ui.Row(10, port, Ui.Action("Refresh addresses", ShowAddresses, false)));
+            ((StackPanel)hostCol.Children[hostCol.Children.Count - 1]).Children.Insert(0, new TextBlock { Text = "Port", FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            var hostBox = Box("This PC as the host", hostCol);
+
+            // A station: how it reaches the others.
+            var mode = Named(new ComboBox { Width = 240, HorizontalAlignment = HorizontalAlignment.Left, FontSize = 15 }, "Delivery");
+            var modes = new[]
+            {
+                (DeliveryConfig.Server, "server: a host on the network"),
+                (DeliveryConfig.SharedFolderMode, "sharedFolder: a folder every PC reaches"),
+                (DeliveryConfig.Usb, "usb: a stick staff carry"),
+                (DeliveryConfig.Local, "local: this PC only"),
+            };
+            foreach (var (value, text) in modes) mode.Items.Add(new ComboBoxItem { Content = text, Tag = value });
+            mode.SelectedItem = mode.Items.Cast<ComboBoxItem>().FirstOrDefault(i => s.Delivery.Is((string)i.Tag)) ?? mode.Items[3];
+            string Mode() => (string)((ComboBoxItem)mode.SelectedItem).Tag;
+            var url = Input("Host address", s.Delivery.ServerUrl, 420);
+            var found = Named(new ListBox { MinHeight = 90, MaxHeight = 200, FontSize = 15, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed }, "Hosts found");
+            Button? search = null;
+            void UseSelected()
+            {
+                if (!(found.SelectedItem is ListBoxItem item) || !(item.Tag is FoundHost h)) { Say("Choose a host from the list.", true); return; }
+                if (!h.SameEvent)
+                {
+                    Say(h.EventId == ctx.Package.Config.EventId
+                        ? "That host's event has the same ID but was prepared separately, so its results can't be read here. Copy the same event folder to every PC."
+                        : "That host runs another event (" + h.EventName + "). Choose the host for " + ctx.Package.Config.Name + ".", true);
+                    return;
+                }
+                url.Text = h.Url;
+                mode.SelectedItem = mode.Items.Cast<ComboBoxItem>().First(i => (string)i.Tag == DeliveryConfig.Server);
+                Say("This station will send to " + h.Url + " (" + h.PcName + "). Press Save settings.");
+            }
+            found.MouseDoubleClick += (o, e) => UseSelected();
+            search = Ui.Action("Search the network", async () =>
+            {
+                search!.IsEnabled = false;
+                found.Items.Clear();
+                found.Visibility = Visibility.Collapsed;
+                Say("Searching the network for hosts...");
+                try
+                {
+                    var hosts = await HostDiscovery.SearchAsync(ctx.Package.NetworkKey, s.Host.DiscoveryPort > 0 ? s.Host.DiscoveryPort : HostDiscovery.DefaultPort, TimeSpan.FromSeconds(2.5), s.Delivery.SearchAddress);
+                    foreach (var h in hosts)
+                        found.Items.Add(new ListBoxItem
+                        {
+                            Tag = h,
+                            Content = (h.SameEvent ? "✓ " : "✗ ") + h.EventName + "  ·  PC " + h.PcName + "  ·  " + h.Url + (h.SameEvent ? "" : "  ·  another event"),
+                            Foreground = h.SameEvent ? Ui.Brush("TextBrush") : Ui.Brush("MutedBrush"),
+                        });
+                    if (hosts.Count == 0)
+                    {
+                        Say("No host answered. Check that the host is running and unlocked, on the same network, and that Windows let it on the network. Or type the address the host's settings show.", true);
+                        return;
+                    }
+                    found.Visibility = Visibility.Visible;
+                    var mine = hosts.Where(h => h.SameEvent).ToList();
+                    found.SelectedIndex = 0;
+                    if (mine.Count == 1) UseSelected();
+                    else Say(mine.Count == 0 ? "Found " + hosts.Count + " host(s), none for this event." : "Found " + mine.Count + " hosts for this event: choose one, then Use this host.", mine.Count == 0);
+                }
+                finally
+                {
+                    search.IsEnabled = true;
+                }
+            });
+            var check = Ui.Action("Test the address", async () =>
+            {
+                if (!Uri.TryCreate(url.Text.Trim(), UriKind.Absolute, out _)) { Say("Type the host's address, like http://192.168.1.50:8765.", true); return; }
+                Say("Asking " + url.Text.Trim() + "...");
+                try
+                {
+                    using (var client = new ServerClient(url.Text.Trim(), ctx.Package.NetworkKey, id.Text.Trim()))
+                    {
+                        var eventId = await client.HealthEventIdAsync();
+                        if (eventId == ctx.Package.Config.EventId) Say("The host answered and runs this event.");
+                        else Say("That host runs event '" + eventId + "', not '" + ctx.Package.Config.EventId + "'.", true);
+                    }
+                }
+                catch (Exception ex) // unreachable, refused, timed out, not an SMC host: all mean "no"
+                {
+                    Log.Warn("Admin: testing host " + url.Text.Trim() + ": " + ex.Message);
+                    Say("No answer from " + url.Text.Trim() + ": is the host running, and on the same network?", true);
+                }
+            }, false);
+            var stationCol = new StackPanel();
+            stationCol.Children.Add(Labeled("Results travel by", mode));
+            stationCol.Children.Add(Labeled("Host address, for server", url));
+            stationCol.Children.Add(Ui.Row(8, search, check, Ui.Action("Use this host", UseSelected, false)));
+            stationCol.Children.Add(found);
+            var stationBox = Box("How this station reaches the host", stationCol);
+
+            // Both roles.
+            var share = Input("Shared folder", s.Delivery.SharedFolder, 420);
+            var width = Input("Drawing panel width (%)", s.DrawingWidthPct.ToString(CultureInfo.InvariantCulture), 90);
+
+            var lastStationId = wasHost ? "" : s.StationId;
+            void ApplyRole()
+            {
+                var host = asHost.IsChecked == true;
+                hostBox.IsEnabled = host;
+                stationBox.IsEnabled = !host;
+                width.IsEnabled = !host;
+                if (host && id.Text.Trim() != "HOST") { lastStationId = id.Text.Trim(); id.Text = "HOST"; }
+                if (!host && id.Text.Trim() == "HOST") id.Text = lastStationId;
+            }
+            asHost.Checked += (o, e) => ApplyRole();
+            asStation.Checked += (o, e) => ApplyRole();
+            ApplyRole();
+
             var col = new StackPanel { Margin = new Thickness(16) };
-            col.Children.Add(Labeled("Station ID (each station its own: S1, S2...)", id));
-            col.Children.Add(Labeled("Delivery: local, server (a host), sharedFolder or usb", mode));
-            col.Children.Add(Labeled("Host address, for server: http://192.168.1.50:8765", url));
-            col.Children.Add(Labeled("Shared folder, for sharedFolder", share));
-            col.Children.Add(Labeled("Drawing panel width (%)", width));
+            col.Children.Add(new TextBlock { Text = "This PC is", FontSize = 14, FontWeight = FontWeights.SemiBold });
+            col.Children.Add(new WrapPanel { Children = { asStation, asHost } });
+            col.Children.Add(Labeled("Its ID (each PC its own: S1, S2... and HOST)", id));
+            col.Children.Add(hostBox);
+            col.Children.Add(stationBox);
+            col.Children.Add(Labeled("Shared folder (optional): stations set to sharedFolder deliver here, and a host takes results in from it", share));
+            col.Children.Add(Labeled("Drawing panel width (%), on a station", width));
             col.Children.Add(Ui.Row(14, Ui.Action("Save settings", () =>
             {
-                if (id.Text.Trim().Length == 0) { Say("Give the station an ID.", true); return; }
+                var host = asHost.IsChecked == true;
+                var newId = id.Text.Trim();
+                if (newId.Length == 0) { Say("Give this PC an ID: S1, S2... for stations.", true); return; }
                 if (!int.TryParse(width.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var pct) || pct < 25 || pct > 60) { Say("The drawing panel width must be 25 to 60.", true); return; }
-                s.StationId = id.Text.Trim();
-                s.Delivery.Mode = (string)mode.SelectedItem;
-                s.Delivery.ServerUrl = url.Text.Trim();
+                if (!int.TryParse(port.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var httpPort) || httpPort < 1024 || httpPort > 65535) { Say("The host port must be 1024 to 65535.", true); return; }
+                if (!host && Mode() == DeliveryConfig.Server &&
+                    !(Uri.TryCreate(url.Text.Trim(), UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https")))
+                {
+                    Say("Give the host's address, like http://192.168.1.50:8765, or use Search the network.", true);
+                    return;
+                }
+                if (!host && Mode() == DeliveryConfig.SharedFolderMode && share.Text.Trim().Length == 0) { Say("Give the shared folder.", true); return; }
+
+                var hostChanged = host != wasHost || (host && (httpPort != s.Host.HttpPort || share.Text.Trim() != s.Delivery.SharedFolder || newId != s.StationId));
+                s.Role = host ? StationConfig.HostRole : StationConfig.StationRole;
+                s.StationId = newId;
+                s.Host.HttpPort = httpPort;
+                if (!host)
+                {
+                    s.Delivery.Mode = Mode();
+                    s.Delivery.ServerUrl = url.Text.Trim();
+                    s.DrawingWidthPct = pct;
+                }
                 s.Delivery.SharedFolder = share.Text.Trim();
-                s.DrawingWidthPct = pct;
                 s.Save(ctx.AppFolder);
-                ctx.SettingsChanged = true;
-                Log.Info("Admin: station settings saved (" + s.StationId + ", " + s.Delivery.Mode + ")");
-                Say("Settings saved; they apply when this panel closes.");
+                Log.Info("Admin: settings saved (" + s.Role + " " + s.StationId + (host ? ", port " + httpPort : ", " + s.Delivery.Mode + " " + s.Delivery.ServerUrl) + ")");
+                if (hostChanged)
+                {
+                    ctx.RestartRequested = true;
+                    Say(host != wasHost
+                        ? "Saved. When this panel closes the app restarts as " + (host ? "the host" : "a contest station") + "; unlock it again with the event password."
+                        : "Saved. When this panel closes the host restarts with them; unlock it again with the event password.");
+                }
+                else
+                {
+                    ctx.SettingsChanged = true;
+                    Say("Settings saved; they apply when this panel closes.");
+                }
             })));
             return new ScrollViewer { Content = col, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         }

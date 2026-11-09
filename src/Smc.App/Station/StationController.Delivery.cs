@@ -320,6 +320,14 @@ namespace Smc.App.Station
                 },
             };
             new Smc.App.Admin.AdminWindow(ctx) { Owner = window }.ShowDialog();
+            if (ctx.RestartRequested)
+            {
+                Log.Info("Admin: this PC changes role; closing to start again");
+                Program.RestartWhenClosed = true;
+                shuttingDown = true; // staff gave the password to open the panel
+                window.Close();
+                return;
+            }
             if (ctx.SettingsChanged) SetUpDelivery();
             if (ctx.SyncUsbRequested) _ = SyncUsbAsync();
             else ShowIdle();

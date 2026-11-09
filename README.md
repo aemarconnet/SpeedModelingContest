@@ -122,6 +122,12 @@ The host PC (no SOLIDWORKS needed):
 }
 ```
 
+- **Network set-up without editing files:** admin panel (Ctrl+Shift+A),
+  **Network and settings**. Choose whether this PC is the host or a station.
+  The host shows its addresses; a station's **Search the network** finds the
+  running host for this event and fills in its address. The search uses a UDP
+  broadcast on port 8766, so it needs both PCs on one network that passes
+  broadcasts; otherwise type the address.
 - **The host** starts with `SpeedModelingContest.exe` (or `... host`), unlocks
   with the event password, and shows the combined leaderboard for the
   audience: each new finisher is announced for 10 s, and a long board

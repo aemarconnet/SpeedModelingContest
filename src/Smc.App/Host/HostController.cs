@@ -41,10 +41,12 @@ namespace Smc.App.Host
         private EventPackage? package;
         private HostStore? store;
         private HostServer? server;
+        private HostBeacon? beacon;               // answers stations' "Search the network"
         private Inbox? inbox;
         private bool polling;
         private bool shuttingDown;
         private string serverProblem = "";
+        private string searchProblem = "";
         private DateTime? lastResultUtc;
 
         private UIElement? boardScreen;
@@ -141,6 +143,21 @@ namespace Smc.App.Host
                 server = null;
                 serverProblem = "Port " + port + " is taken (" + ex.Message + "): is another host running? Stations can't reach this one.";
                 Log.Error(serverProblem);
+            }
+            if (server != null && station.Host.DiscoveryPort > 0)
+            {
+                try
+                {
+                    beacon = new HostBeacon(station.Host.DiscoveryPort, station.Host.ListenAddress, p.NetworkKey, p.Config.EventId, p.Config.Name, server.Port);
+                    beacon.Start();
+                    Log.Info("Host answers stations' searches on UDP port " + beacon.Port);
+                }
+                catch (SocketException ex)
+                {
+                    beacon = null;
+                    searchProblem = "Search the network won't find this host (UDP port " + station.Host.DiscoveryPort + ": " + ex.Message + "); stations can still type its address.";
+                    Log.Warn(searchProblem);
+                }
             }
             var share = station.Delivery.SharedFolder;
             if (!string.IsNullOrWhiteSpace(share))
@@ -333,6 +350,7 @@ namespace Smc.App.Host
             var shown = string.IsNullOrWhiteSpace(station.Host.ListenAddress) ? Addresses().FirstOrDefault() ?? "this-pc" : station.Host.ListenAddress.Trim();
             if (server != null) parts.Add("Stations send to http://" + shown + ":" + server.Port);
             if (serverProblem.Length > 0) parts.Add(serverProblem);
+            if (searchProblem.Length > 0) parts.Add(searchProblem);
             if (inbox != null) parts.Add("watching " + inbox.Folder);
             parts.Add("USB: Ctrl+Shift+U");
             var seen = store.StationsSeen.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => p.Key + " " + Ago(p.Value)).ToList();
@@ -353,16 +371,7 @@ namespace Smc.App.Host
         /// <summary>This PC's LAN addresses, for setting up the stations.</summary>
         private static List<string> Addresses()
         {
-            try
-            {
-                return Dns.GetHostAddresses(Dns.GetHostName())
-                    .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a))
-                    .Select(a => a.ToString()).ToList();
-            }
-            catch (SocketException)
-            {
-                return new List<string>();
-            }
+            return HostDiscovery.LocalAddresses().Select(a => a.Address.ToString()).ToList();
         }
 
         private static void AutomationPropertiesName(DependencyObject element, string name) =>
@@ -399,6 +408,7 @@ namespace Smc.App.Host
             var ctx = new Admin.AdminContext(package!, store!.Store, station.StationId)
             {
                 Host = store,
+                Station = station,
                 AppFolder = AppFolder,
                 FreezeChanged = frozen =>
                 {
@@ -415,6 +425,14 @@ namespace Smc.App.Host
                 },
             };
             new Admin.AdminWindow(ctx) { Owner = window }.ShowDialog();
+            if (ctx.RestartRequested)
+            {
+                Log.Info("Admin: host settings changed; closing to start again");
+                Program.RestartWhenClosed = true;
+                shuttingDown = true; // staff gave the password to open the panel
+                window.Close();
+                return;
+            }
             if (ctx.SyncUsbRequested) await SyncUsbAsync();
             else ShowBoard();
         }
@@ -445,6 +463,7 @@ namespace Smc.App.Host
             scrollTick.Stop();
             bannerTimer.Stop();
             server?.Dispose();
+            beacon?.Dispose();
             Log.Info("Host closed");
         }
     }

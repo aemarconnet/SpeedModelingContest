@@ -870,6 +870,54 @@ replayed request is harmless because every write is idempotent.
 - Registration calls time out after 4 s, so a missing host never keeps a
   participant waiting long; uploads allow 120 s. Bodies are capped at
   200 MB, and `Expect: 100-continue` is answered.
+- A host that can't store a good result for a moment (a locked folder)
+  answers 503, and the station sends it again (M6).
+
+### 11.1 Network set-up and finding the host [Built 2026-11-09]
+
+Asked for after M6: staff shouldn't have to read an IP address off one PC
+and type it into every other.
+
+**The "Network and settings" tab** of the admin panel, on the host and on
+the stations:
+- **This PC is** a contest station, or the host. Switching saves
+  `station.json` and restarts the app in its new role; it is unlocked again
+  with the event password. A host's port, ID or shared folder change
+  restarts it too.
+- **As the host:** this PC's IPv4 addresses with their adapters (the one
+  with a default gateway first; no loopback, tunnels or 169.254 addresses),
+  and "Stations connect to: http://<address>:<port>". The station options
+  are greyed out.
+- **As a station:** results travel by server, sharedFolder, usb or local,
+  and the host address. **Search the network** lists the hosts that answer:
+  a single one for this event is filled in at once. **Test the address**
+  asks a typed address's `/health`. The host options are greyed out.
+
+**Discovery protocol** (`HostDiscovery`, `HostBeacon` in Smc.Core):
+- UDP port 8766 (`Host.DiscoveryPort`; 0 turns it off). A running,
+  unlocked host listens there, on the same address as its HTTP server.
+- The station sends `{smc:"find-host", nonce}` to 255.255.255.255 and to
+  each adapter's directed broadcast address (one limited broadcast leaves by
+  one adapter only), then collects answers for 2.5 s.
+- The host answers `{smc:"host", nonce, eventId, eventName, port, pc, app,
+  proof}`, where `proof = HMAC-SHA256(networkKey, "smc host discovery v1\n"
+  nonce \n eventId \n port)`. A station only offers hosts whose proof
+  checks out with its own key: the same event, sealed once, and unlocked.
+  Another event's host, or the same event ID sealed separately, is listed
+  greyed out and can't be chosen. The URL comes from the answer's source
+  address, not from what the host claims.
+- Questions are padded to at least 384 bytes and answers are smaller, so a
+  forged question can't be used to amplify traffic. Junk and short packets
+  are ignored.
+- Only a network that passes broadcasts works: venue Wi-Fi with client
+  isolation, or two subnets, won't. Typing the address still works then.
+- **Firewall:** the host's first-run prompt is for the app, so allowing it
+  should cover the UDP port as well as TCP; not yet confirmed on a real
+  network. A station's search sends from an ephemeral port and relies on
+  Windows letting unicast replies to its broadcast back in, which it does by
+  default. Windows may still ask on a station the first time.
+- `Delivery.SearchAddress` asks one address instead of broadcasting
+  (tests use 127.0.0.1, so nothing leaves the PC).
 
 ---
 
