@@ -74,7 +74,7 @@
     document.getElementById('login').hidden = true;
     document.getElementById('status').hidden = false;
     document.getElementById('event').textContent = d.eventName;
-    document.title = d.eventName + ' · Host status';
+    document.title = d.eventName + ' · Contest status';
     document.getElementById('frozen').hidden = !d.frozen;
 
     var c = d.counts;
@@ -144,7 +144,7 @@
       })
       .catch(function () {
         failures++;
-        live(failures > 1 ? 'Can’t reach the host: retrying…' : 'Reconnecting…', failures > 1);
+        live(failures > 1 ? 'Can’t reach the contest PC: retrying…' : 'Reconnecting…', failures > 1);
         if (!timer) timer = setInterval(refresh, 5000);
       });
   }

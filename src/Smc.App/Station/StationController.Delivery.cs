@@ -87,10 +87,12 @@ namespace Smc.App.Station
                 boardRefresh.Start();
                 _ = RefreshBoardAsync();
             }
+            SetUpWeb();
         }
 
         private void TearDownDelivery()
         {
+            TearDownWeb();
             boardRefresh.Stop();
             delivery?.Dispose();
             delivery = null;
@@ -307,6 +309,8 @@ namespace Smc.App.Station
                 Redeliver = a => _ = QueueDelivery(a),
                 Station = station,
                 AppFolder = AppFolder,
+                ViewCode = WebViewCode,
+                WebPort = WebPort,
                 FreezeChanged = frozen =>
                 {
                     var flag = ShareFrozenFlag;
@@ -354,6 +358,8 @@ namespace Smc.App.Station
                     : "Results not yet delivered: " + waiting);
             if (remoteUnreachable)
                 parts.Add(hostClient != null ? "Host unreachable: this board may be out of date" : "Shared folder unreachable: this board may be out of date");
+            if (webProblem.Length > 0) parts.Add(webProblem);
+            else if (WebBoardUrl() is string board) parts.Add("Live board on your phone: " + board);
             window.SetStaffStatus(parts.Count == 0 ? null : string.Join("   ·   ", parts));
         }
 

@@ -1,4 +1,4 @@
-/* The host's browser pages (DESIGN.md 11.2). Colours follow the app's interim theme (Theme.xaml). */
+/* The browser pages of the host or a stand-alone station (DESIGN.md 11.2). Colours follow the app's interim theme (Theme.xaml). */
 :root {
   --brand: #BA0C2F;
   --brand-dark: #8F0A25;

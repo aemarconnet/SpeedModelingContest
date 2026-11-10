@@ -214,6 +214,36 @@ namespace Smc.Core.Tests
             }
         }
 
+        [Fact]
+        public async Task AStandAloneStationServesItsOwnResults()
+        {
+            // As StationController.Web does for delivery mode local: its own data folder, no host.
+            var own = new AttemptStore(Path.Combine(dir, "S1"));
+            var jane = DeliveryTests.Finished(own, ev.Config.EventId, "Jane Doe", "jane@example.com", "S1", now.AddMinutes(-10));
+            var view = new HostStore(own, ev);
+            var portal = new WebPortal(ev, view, Code, () => now);
+            using (var server = new HostServer(0, r => portal.Handle(r) ?? HttpResponseData.Json(404, new { error = "not found" }), "127.0.0.1"))
+            using (var http = new HttpClient())
+            {
+                server.Start();
+                var board = JObject.Parse(await http.GetStringAsync("http://127.0.0.1:" + server.Port + HostApi.Prefix + "public/board"));
+                Assert.Equal("Jane Doe", (string)board["rows"]![0]!["name"]!);
+                Assert.DoesNotContain("jane@example.com", board.ToString());
+
+                var m = new HttpRequestMessage(HttpMethod.Get, "http://127.0.0.1:" + server.Port + HostApi.Prefix + "status");
+                m.Headers.Add(WebPortal.CodeHeader, Code);
+                var status = JObject.Parse(await (await http.SendAsync(m)).Content.ReadAsStringAsync());
+                Assert.Equal(1, (int)status["counts"]!["ranked"]!);
+                Assert.Equal("S1", (string)status["stations"]![0]!["id"]!);
+                Assert.Equal((int)(now - jane.FinishedUtc!.Value).TotalSeconds, (int)status["lastResultAgo"]!); // from its own results
+                Assert.DoesNotContain("jane@example.com", status.ToString());
+
+                // Nothing else on a station: no signed station API, no health.
+                Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("http://127.0.0.1:" + server.Port + HostApi.Prefix + "health")).StatusCode);
+                Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("http://127.0.0.1:" + server.Port + HostApi.Prefix + "leaderboard")).StatusCode);
+            }
+        }
+
         private static async Task<HttpResponseMessage> Throttled(HttpClient http, int port)
         {
             HttpResponseMessage last = null!;

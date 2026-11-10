@@ -92,5 +92,12 @@ namespace Smc.Core.Events
         /// stations ask). 0 turns the answers off.
         /// </summary>
         public int DiscoveryPort { get; set; } = Smc.Core.Delivery.HostDiscovery.DefaultPort;
+
+        /// <summary>
+        /// A station that keeps its results on its own PC (delivery mode local) serves the browser
+        /// pages (DESIGN.md 11.2) on <see cref="HttpPort"/>, so a one-PC contest can be followed
+        /// from a phone. False turns that off. A host always serves them; other stations never do.
+        /// </summary>
+        public bool StationWebPages { get; set; } = true;
     }
 }

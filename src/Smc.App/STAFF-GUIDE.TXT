@@ -111,6 +111,13 @@ Follow it from a phone or laptop on the venue network:
   everything else that changes results is done in the admin panel on the
   host, not in the browser.
 
+  Only one PC, with no host? A station whose results stay on it ("local")
+  serves the same two pages itself, at http://<that PC's address>:8765/.
+  Its address shows under its leaderboard, and its admin panel (Network and
+  settings) gives the code. Stations that send to a host don't: open the
+  host's pages instead. The first time, Windows asks whether to let the app
+  on the network: allow it on the venue's network.
+
 Staff keys, on the station and the host, with the event password:
 
     Ctrl+Shift+A   admin panel (between attempts)

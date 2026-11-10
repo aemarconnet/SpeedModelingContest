@@ -956,6 +956,27 @@ would expose the event password on the venue network.
   results (one held for review), at desktop and phone width. Not yet tried
   from another device on a real network.
 
+**Who serves them** (agreed with Alex 2026-11-10, after a one-PC event found
+no pages: only a host served them):
+
+| This PC | Serves the pages | Results |
+|---|---|---|
+| Host | yes | takes in every station's |
+| Station, delivery `local` | yes, its own results | kept on this PC |
+| Station, `server` / `sharedFolder` / `usb` | no: the host does | sent on |
+
+- A local station listens on `Host.HttpPort` (8765) and `Host.ListenAddress`
+  from station.json; `Host.StationWebPages: false` turns it off. It serves
+  only the pages: no signed station API, no `/health`, no discovery answers,
+  so it never looks like a host to other stations.
+- The station's staff line under its board shows the board's address, and
+  its admin panel (Network and settings) shows both addresses and the code.
+  If the port is taken, the staff line says so and the contest carries on.
+- Its first listen on the network brings Windows' firewall question, as on
+  a host: allow it on the venue's network.
+- Verified 2026-11-10 on a local test station on 127.0.0.1: staff line,
+  admin panel code, board and status page in a browser.
+
 ---
 
 ## 12. Leaderboard view

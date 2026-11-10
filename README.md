@@ -133,7 +133,9 @@ The host PC (no SOLIDWORKS needed):
   shows. Staff get a read-only status page at `/status`: stations, results
   held for review, registrations without a result. It needs the code shown in
   the host's admin panel, which is new each time the host starts. Changes to
-  results are made only in the admin panel on the host.
+  results are made only in the admin panel on the host. A one-PC contest
+  (a station whose results stay on that PC, delivery `local`) serves the same
+  pages itself, at `http://<that PC>:8765/`.
 - **The host** starts with `SpeedModelingContest.exe` (or `... host`), unlocks
   with the event password, and shows the combined leaderboard for the
   audience: each new finisher is announced for 10 s, and a long board

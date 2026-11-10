@@ -14,7 +14,8 @@ using Smc.Core.Timing;
 namespace Smc.Core.Delivery
 {
     /// <summary>
-    /// Pages a browser can open on the host (DESIGN.md 11.2), read-only by design:
+    /// Pages a browser can open on the host, or on a station that keeps its results on its own PC
+    /// (DESIGN.md 11.2), read-only by design:
     /// <list type="bullet">
     /// <item>"/": the live leaderboard, for anyone on the network (the same rows as the audience
     /// screen; nothing while frozen).</item>
@@ -145,7 +146,7 @@ namespace Smc.Core.Delivery
                         list.Add(now);
                         Log.Warn("Status page: wrong view code from " + who);
                     }
-                    return NoStore(Secure(HttpResponseData.Json(401, new { error = given.Length == 0 ? "The status page needs the code from the host's admin panel." : "That isn't the code the host's admin panel shows." })));
+                    return NoStore(Secure(HttpResponseData.Json(401, new { error = given.Length == 0 ? "The status page needs the code from the admin panel." : "That isn't the code the admin panel shows." })));
                 }
             }
 
@@ -170,7 +171,7 @@ namespace Smc.Core.Delivery
                 appVersion = AppInfo.Version,
                 frozen,
                 serverTime = now.ToString("o", CultureInfo.InvariantCulture),
-                lastResultAgo = LastResultUtc != null ? Ago(now, LastResultUtc.Value) : (int?)null,
+                lastResultAgo = LastResult(all) is DateTime last ? Ago(now, last) : (int?)null,
                 counts = new
                 {
                     results = all.Count(a => a.Status != AttemptStatus.InProgress),
@@ -190,6 +191,14 @@ namespace Smc.Core.Delivery
                     .OrderByDescending(a => a.FinishedUtc ?? a.StartedUtc).Take(10).Select(Brief),
             };
             return NoStore(Secure(new HttpResponseData { Status = 200, Body = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(body)) }));
+        }
+
+        /// <summary>When a result last came in: the host sets it; a stand-alone station goes by its own attempts.</summary>
+        private DateTime? LastResult(IEnumerable<Attempt> all)
+        {
+            if (LastResultUtc != null) return LastResultUtc;
+            var done = all.Where(a => a.Status != AttemptStatus.InProgress).Select(a => a.FinishedUtc ?? a.StartedUtc).ToList();
+            return done.Count > 0 ? done.Max() : (DateTime?)null;
         }
 
         private static string StatusText(AttemptStatus s)

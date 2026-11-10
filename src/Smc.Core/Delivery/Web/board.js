@@ -68,7 +68,7 @@
       })
       .catch(function () {
         failures++;
-        status(failures > 1 ? 'Can’t reach the host: retrying…' : 'Reconnecting…', failures > 1);
+        status(failures > 1 ? 'Can’t reach the contest PC: retrying…' : 'Reconnecting…', failures > 1);
       });
   }
 
