@@ -128,6 +128,12 @@ The host PC (no SOLIDWORKS needed):
   running host for this event and fills in its address. The search uses a UDP
   broadcast on port 8766, so it needs both PCs on one network that passes
   broadcasts; otherwise type the address.
+- **In a browser:** anyone on the venue network can follow the live
+  leaderboard at `http://<host address>:8765/`, which the host's status line
+  shows. Staff get a read-only status page at `/status`: stations, results
+  held for review, registrations without a result. It needs the code shown in
+  the host's admin panel, which is new each time the host starts. Changes to
+  results are made only in the admin panel on the host.
 - **The host** starts with `SpeedModelingContest.exe` (or `... host`), unlocks
   with the event password, and shows the combined leaderboard for the
   audience: each new finisher is announced for 10 s, and a long board

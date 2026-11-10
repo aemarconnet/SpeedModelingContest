@@ -11,4 +11,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Smc.Core\Smc.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The web portal tests fetch pages from a real host server, as a browser would. -->
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
 </Project>

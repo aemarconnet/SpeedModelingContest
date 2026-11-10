@@ -919,6 +919,43 @@ the stations:
 - `Delivery.SearchAddress` asks one address instead of broadcasting
   (tests use 127.0.0.1, so nothing leaves the PC).
 
+### 11.2 Browser pages: live leaderboard and staff status [Built 2026-11-10]
+
+Remote monitoring from a phone or laptop on the venue network, served by the
+host's existing server on its port, so there's no new firewall rule.
+**Read-only by design:** approving, voiding, crediting time, freezing,
+exporting and purging stay in the admin panel on the host. Remote admin
+would first need a safe sign-in (a pairing code, ideally HTTPS): plain HTTP
+would expose the event password on the venue network.
+
+| Path | Who | What |
+|---|---|---|
+| `/` | anyone on the network | the live leaderboard: the audience screen's rows, refreshed every 5 s with an ETag; "Results revealed at the awards" while frozen |
+| `/status` | staff with the view code | counts, stations and when each was last heard (over 2 min shows red), results held for review or disqualified with their reasons, registrations without a result, the latest 10 results |
+| `GET /api/v1/public/board` | the board page | `{eventName, parts, frozen, rows:[{rank, tier, tierRank, name, company, time, errorPct, partsPassed}]}`: no attempt IDs, contacts or hashes |
+| `GET /api/v1/status` | the status page | needs header `X-SMC-View-Code` |
+
+- **View code:** 8 characters from 32 unambiguous ones (no 0/O, 1/I), new
+  each time the host starts, shown as `ABCD-EFGH` only in the host's admin
+  panel (Network and settings), never on the audience screen. Case and the
+  dash don't matter. It is not the event password, so overhearing it on
+  plain HTTP exposes a read-only page, not the sealed event.
+- **Guessing:** 10 wrong codes from one address in 5 minutes block that
+  address (429) for the rest of the window; other devices carry on.
+- **No markup from data:** names are typed by participants, so the pages
+  only ever set `textContent`. Scripts and styles are files from the host
+  (`Content-Security-Policy: default-src 'none'; script-src 'self'...`),
+  with `nosniff`, no framing and no referrer. The code lives in the tab's
+  `sessionStorage` and travels in a header, never in a URL.
+- The pages are embedded in `Smc.Core.dll` (`Delivery/Web`); nothing is
+  fetched from the internet, so they work on an offline venue network.
+- The station API is unchanged: only `GET` of these paths skips the
+  signature.
+- The host's status line shows "Live board on your phone: http://...:8765/".
+- Verified 2026-11-10 in a browser against a host on 127.0.0.1 with four
+  results (one held for review), at desktop and phone width. Not yet tried
+  from another device on a real network.
+
 ---
 
 ## 12. Leaderboard view

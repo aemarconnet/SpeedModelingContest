@@ -14,4 +14,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Smc.Core.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The host's browser pages (DESIGN.md 11.2), served from inside the DLL. -->
+    <EmbeddedResource Include="Delivery\Web\*" LogicalName="Smc.Web.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

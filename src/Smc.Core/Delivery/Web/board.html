@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Leaderboard</title>
+<link rel="stylesheet" href="/web/site.css">
+<script src="/web/board.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in">
+    <div>
+      <p class="kicker">Speed Modeling Contest · Leaderboard</p>
+      <h1 id="event">Leaderboard</h1>
+    </div>
+    <p class="live" id="live" aria-live="polite">Connecting…</p>
+  </div>
+</header>
+<main class="wrap">
+  <p class="lead">Model it fast, model it right: accuracy first, then time.</p>
+  <section id="frozen" class="notice" hidden>
+    <h2>Results revealed at the awards</h2>
+    <p>The leaderboard is hidden until the winners are announced.</p>
+  </section>
+  <p id="empty" class="empty" hidden>No results yet. The board fills in as people finish.</p>
+  <table id="board" class="board" hidden>
+    <thead>
+      <tr><th class="num">#</th><th>Name</th><th class="hide-narrow">Company</th><th>Tier</th><th class="num">Time</th><th class="num hide-narrow">Error</th><th class="num hide-narrow">Parts</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <ul class="legend">
+    <li><span class="tier t1">Tier 1</span> Accurate (within 0.01 %), ranked by time</li>
+    <li><span class="tier t2">Tier 2</span> Within 1 %, ranked by time</li>
+    <li><span class="tier t3">Tier 3</span> More than 1 % off, ranked by accuracy</li>
+  </ul>
+</main>
+</body>
+</html>

@@ -57,6 +57,12 @@ namespace Smc.App.Admin
 
         /// <summary>The role or the host's own settings changed: the app starts again with them.</summary>
         public bool RestartRequested { get; set; }
+
+        /// <summary>At a running host: the staff status page's code (DESIGN.md 11.2), shown only here.</summary>
+        public string? ViewCode { get; set; }
+
+        /// <summary>At a running host: the port its pages are on.</summary>
+        public int WebPort { get; set; }
         public bool SyncUsbRequested { get; set; }
     }
 
@@ -470,6 +476,18 @@ namespace Smc.App.Admin
             hostCol.Children.Add(Labeled("This PC's network addresses", addressList));
             hostCol.Children.Add(stationsUse);
             hostCol.Children.Add(Ui.Body("While this host runs and is unlocked, stations find it with Search the network. Or type the address above into each station.", 8));
+            if (wasHost && ctx.ViewCode != null)
+            {
+                // Browser pages (DESIGN.md 11.2). The code is staff-only: never on the audience screen.
+                var web = HostDiscovery.LocalAddresses().FirstOrDefault()?.Address.ToString() ?? "this-pc";
+                if (!string.IsNullOrWhiteSpace(s.Host.ListenAddress)) web = s.Host.ListenAddress.Trim();
+                var baseUrl = "http://" + web + ":" + ctx.WebPort;
+                hostCol.Children.Add(Labeled("In a browser on the same network (phone, tablet, laptop)",
+                    new TextBlock { FontSize = 15, TextWrapping = TextWrapping.Wrap, Text =
+                        "Live leaderboard, for anyone:  " + baseUrl + "/\n" +
+                        "Staff status, read-only:  " + baseUrl + "/status   code  " + ctx.ViewCode + "\n" +
+                        "The code is new each time the host starts. Changes to results stay here, in this panel." }));
+            }
             hostCol.Children.Add(Ui.Row(10, port, Ui.Action("Refresh addresses", ShowAddresses, false)));
             ((StackPanel)hostCol.Children[hostCol.Children.Count - 1]).Children.Insert(0, new TextBlock { Text = "Port", FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
             var hostBox = Box("This PC as the host", hostCol);

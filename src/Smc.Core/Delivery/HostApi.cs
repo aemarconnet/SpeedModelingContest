@@ -17,12 +17,16 @@ namespace Smc.Core.Delivery
         private readonly HostStore store;
         private readonly byte[] key;
 
-        public HostApi(EventPackage ev, HostStore store)
+        public HostApi(EventPackage ev, HostStore store, string? viewCode = null)
         {
             this.ev = ev;
             this.store = store;
             key = ev.NetworkKey;
+            Portal = new WebPortal(ev, store, viewCode);
         }
+
+        /// <summary>The browser pages: the public leaderboard and the staff status page (DESIGN.md 11.2).</summary>
+        public WebPortal Portal { get; }
 
         /// <summary>Raised after a result was taken in (new or updated), for the host screen.</summary>
         public event Action<IngestOutcome>? Ingested;
@@ -32,6 +36,9 @@ namespace Smc.Core.Delivery
             var path = r.Path.Split('?')[0];
             if (r.Method == "GET" && path == Prefix + "health")
                 return HttpResponseData.Json(200, new { eventId = ev.Config.EventId, eventName = ev.Config.Name, appVersion = AppInfo.Version, attempts = store.Store.LoadAll().Count });
+
+            // Browser pages: read-only, outside the stations' signed API.
+            if (Portal.Handle(r) is HttpResponseData page) return page;
 
             if (!RequestSignature.Verify(key, r.Method, r.Path, r.Body, r.Header(RequestSignature.Header)))
             {

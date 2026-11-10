@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Host status</title>
+<link rel="stylesheet" href="/web/site.css">
+<script src="/web/status.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in">
+    <div>
+      <p class="kicker">Speed Modeling Contest · Staff status</p>
+      <h1 id="event">Host status</h1>
+    </div>
+    <p class="live" id="live" aria-live="polite"></p>
+  </div>
+</header>
+<main class="wrap">
+  <form id="login" class="card login" hidden>
+    <h2>Staff code</h2>
+    <p>Enter the code shown in the host's admin panel (Ctrl+Shift+A, Network and settings).</p>
+    <label for="code">Code</label>
+    <div class="row">
+      <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH" maxlength="12">
+      <button type="submit">Show status</button>
+    </div>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+
+  <div id="status" hidden>
+    <p class="note">Read-only. To approve, void or change anything, use the admin panel on the host.</p>
+    <p id="frozen" class="notice small" hidden>The leaderboard is frozen: results are hidden until the awards.</p>
+
+    <div class="tiles" id="tiles"></div>
+
+    <section class="card">
+      <h2>Stations</h2>
+      <p id="stations-empty" class="empty" hidden>No station has been in touch yet.</p>
+      <table class="list" id="stations-table" hidden>
+        <thead><tr><th>Station</th><th>Last heard</th><th class="num">Results</th></tr></thead>
+        <tbody id="stations"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Needs attention</h2>
+      <p id="review-empty" class="empty" hidden>Nothing is held for review.</p>
+      <ul class="items" id="review"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Registered, no result yet</h2>
+      <p class="hint">Competing now, or their station stopped before Start.</p>
+      <p id="reservations-empty" class="empty" hidden>Nobody.</p>
+      <table class="list" id="reservations-table" hidden>
+        <thead><tr><th>Name</th><th class="hide-narrow">Company</th><th>Station</th><th>Since</th></tr></thead>
+        <tbody id="reservations"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Latest results</h2>
+      <p id="latest-empty" class="empty" hidden>No results yet.</p>
+      <table class="list" id="latest-table" hidden>
+        <thead><tr><th>Name</th><th>Station</th><th>Result</th><th class="num">Time</th><th>When</th></tr></thead>
+        <tbody id="latest"></tbody>
+      </table>
+    </section>
+    <p class="foot"><a href="/">Open the leaderboard</a> · <a href="#" id="forget">Forget the code on this device</a></p>
+  </div>
+</main>
+</body>
+</html>

@@ -100,6 +100,17 @@ With the real PCs and network, before the doors open:
 3. DURING THE EVENT
 -------------------
 
+Follow it from a phone or laptop on the venue network:
+
+    http://<host address>:8765/          the live leaderboard (anyone)
+    http://<host address>:8765/status    staff status, read-only
+
+  The host's screen shows the leaderboard address at the bottom. The status
+  page asks for a code: find it in the host's admin panel, Network and
+  settings. It changes each time the host starts. Approving, voiding and
+  everything else that changes results is done in the admin panel on the
+  host, not in the browser.
+
 Staff keys, on the station and the host, with the event password:
 
     Ctrl+Shift+A   admin panel (between attempts)

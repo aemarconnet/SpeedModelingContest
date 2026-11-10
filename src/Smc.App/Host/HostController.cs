@@ -42,6 +42,7 @@ namespace Smc.App.Host
         private HostStore? store;
         private HostServer? server;
         private HostBeacon? beacon;               // answers stations' "Search the network"
+        private WebPortal? portal;                // the browser pages: live board and staff status
         private Inbox? inbox;
         private bool polling;
         private bool shuttingDown;
@@ -130,6 +131,7 @@ namespace Smc.App.Host
             var p = package!;
             store = new HostStore(new AttemptStore(Path.Combine(AppFolder, "data", p.Config.EventId)), p);
             var api = new HostApi(p, store);
+            portal = api.Portal;
             api.Ingested += o => window.Dispatcher.BeginInvoke(new Action(() => OnIngested(o)));
             var port = station.Host.HttpPort;
             try
@@ -347,8 +349,13 @@ namespace Smc.App.Host
         {
             if (statusText == null || store == null) return;
             var parts = new List<string>();
+            if (portal != null) portal.LastResultUtc = lastResultUtc;
             var shown = string.IsNullOrWhiteSpace(station.Host.ListenAddress) ? Addresses().FirstOrDefault() ?? "this-pc" : station.Host.ListenAddress.Trim();
-            if (server != null) parts.Add("Stations send to http://" + shown + ":" + server.Port);
+            if (server != null)
+            {
+                parts.Add("Live board on your phone: http://" + shown + ":" + server.Port + "/");
+                parts.Add("Stations send to http://" + shown + ":" + server.Port);
+            }
             if (serverProblem.Length > 0) parts.Add(serverProblem);
             if (searchProblem.Length > 0) parts.Add(searchProblem);
             if (inbox != null) parts.Add("watching " + inbox.Folder);
@@ -409,6 +416,8 @@ namespace Smc.App.Host
             {
                 Host = store,
                 Station = station,
+                ViewCode = server != null ? portal?.ViewCodeShown : null,
+                WebPort = server?.Port ?? 0,
                 AppFolder = AppFolder,
                 FreezeChanged = frozen =>
                 {

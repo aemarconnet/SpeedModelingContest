@@ -218,10 +218,12 @@ namespace Smc.Core.Delivery
                 case 304: return "Not Modified";
                 case 400: return "Bad Request";
                 case 401: return "Unauthorized";
+                case 403: return "Forbidden";
                 case 404: return "Not Found";
                 case 409: return "Conflict";
                 case 413: return "Payload Too Large";
                 case 422: return "Unprocessable Entity";
+                case 429: return "Too Many Requests";
                 case 431: return "Request Header Fields Too Large";
                 default: return status >= 500 ? "Server Error" : "Status";
             }
