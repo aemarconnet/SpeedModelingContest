@@ -146,7 +146,10 @@ namespace Smc.SolidWorks
                 try { app.CloseDoc(attemptDoc.GetTitle()); } catch (Exception) { }
                 attemptDoc = null;
             }
-            var template = templatePath ?? app.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart);
+            // The event's own template if it names one; else SolidWorks' default, or its template folder.
+            var template = !string.IsNullOrWhiteSpace(templatePath) ? templatePath! : PartTemplates.Require(app);
+            if (templatePath == null && !PartTemplates.IsDefault(app, template))
+                Log.Warn("SolidWorks' Default Part template is blank or missing; using " + template);
             var blank = app.NewDocument(template, 0, 0, 0) as ModelDoc2 ?? throw new GradingException("SolidWorks couldn't create a new part from " + template + ".");
             try
             {
@@ -181,6 +184,20 @@ namespace Smc.SolidWorks
 
         /// <summary>The features that came with the attempt's template, kept in the record for resuming.</summary>
         public Task<List<string>> GetTemplateFeaturesAsync() => worker.Run(() => templateFeatures.ToList());
+
+        /// <summary>
+        /// At start-up, before anyone registers: the part template each attempt will start from.
+        /// Throws with what to fix if there is none, so staff see it instead of a participant.
+        /// </summary>
+        public Task<string> CheckPartTemplateAsync(string? templatePath) => worker.Run(() =>
+        {
+            if (!string.IsNullOrWhiteSpace(templatePath))
+                return File.Exists(templatePath) ? templatePath! : throw new GradingException("The event's part template is missing on this PC: " + templatePath);
+            var app = RequireSupported(Connect(allowLaunch: true)).App;
+            var template = PartTemplates.Require(app);
+            if (!PartTemplates.IsDefault(app, template)) Log.Warn("SolidWorks' Default Part template is blank or missing; attempts will start from " + template);
+            return template;
+        });
 
         /// <summary>SolidWorks is gone: forgets the dead connection, its documents and key bodies.</summary>
         public Task ForgetSolidWorksAsync() => worker.Run(() =>

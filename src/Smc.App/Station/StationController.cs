@@ -148,6 +148,7 @@ namespace Smc.App.Station
             window.Show(Screens.Message("Preparing the station",
                 "Starting SolidWorks and checking the answer key" + (Event.Stages.Count > 1 ? "s" : "") + ". This can take a minute."));
             await LoadKeysCoreAsync(selfTest: true);
+            Log.Info("Attempts start from the part template " + await sw.CheckPartTemplateAsync(Event.TemplatePath));
             SetUpDelivery();
             if (!ShowInterruptedAttempt()) ShowIdle();
         }
@@ -249,11 +250,15 @@ namespace Smc.App.Station
                 Log.Error("Couldn't start the attempt", ex);
                 if (attempt != null)
                 {
-                    attempt.Status = AttemptStatus.Aborted;
-                    attempt.AdminNotes.Add("Start failed: " + ex.Message);
+                    // They never got to model: void it, so it frees their contact and they can try again.
+                    attempt.Status = AttemptStatus.Voided;
+                    attempt.AdminNotes.Add("Start failed, so it was voided and they can register again: " + ex.Message);
+                    attempt.FinishedUtc = DateTime.UtcNow;
                     Store.Save(attempt);
+                    _ = QueueDelivery(attempt); // a host frees their registration too
+                    attempt = null;
                 }
-                window.Show(Screens.Message("Something went wrong", "SolidWorks couldn't open a new part: " + ex.Message + "\n\nPlease ask a staff member.",
+                window.Show(Screens.Message("Something went wrong", "SolidWorks couldn't open a new part: " + ex.Message + "\n\nThis entry wasn't counted, so they can register again. Please ask a staff member.",
                     ("Back to start", ShowIdle, true)));
             }
         }

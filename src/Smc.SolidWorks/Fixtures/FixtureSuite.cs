@@ -192,8 +192,7 @@ namespace Smc.SolidWorks.Fixtures
         {
             this.app = app;
             this.folder = folder;
-            template = app.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart) ?? "";
-            if (!File.Exists(template)) throw new GradingException("SolidWorks has no usable default part template: " + template);
+            template = PartTemplates.Require(app);
         }
 
         public List<string> Notes { get; } = new List<string>();

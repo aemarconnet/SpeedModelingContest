@@ -48,10 +48,8 @@ namespace Smc.SolidWorks
 
             Step(r, "Default part template", () =>
             {
-                template = c.App.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart) ?? "";
-                if (template.Length == 0) throw new InvalidOperationException("No default part template is set in SolidWorks.");
-                if (!File.Exists(template)) throw new FileNotFoundException("Default part template is missing.", template);
-                return template;
+                template = PartTemplates.Require(c.App);
+                return PartTemplates.IsDefault(c.App, template) ? template : template + " (SolidWorks' Default Part template is blank: using its template folder)";
             });
 
             if (template.Length > 0 && File.Exists(template))

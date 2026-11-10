@@ -22,7 +22,7 @@ namespace Smc.SolidWorks
             var app = c.App;
             var lines = new List<string>();
             Directory.CreateDirectory(folder);
-            var template = app.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart);
+            var template = PartTemplates.Find(app) ?? "";
 
             void Step(string what, Action action)
             {
@@ -126,7 +126,7 @@ namespace Smc.SolidWorks
             ModelDoc2? doc = null;
             var made = Step("New part from the default template, saved as a copy", () =>
             {
-                var template = app.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart);
+                var template = PartTemplates.Require(app);
                 var blank = app.NewDocument(template, 0, 0, 0) as ModelDoc2 ?? throw new GradingException("NewDocument returned nothing for " + template);
                 int e = 0, w = 0;
                 blank.Extension.SaveAs(path, 0, (int)(swSaveAsOptions_e.swSaveAsOptions_Silent | swSaveAsOptions_e.swSaveAsOptions_Copy), null, ref e, ref w);

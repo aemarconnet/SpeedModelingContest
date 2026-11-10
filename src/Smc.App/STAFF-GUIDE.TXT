@@ -157,6 +157,14 @@ When something goes wrong:
       Work since the participant's last Ctrl+S may be lost. Credit extra
       time in the admin panel if that seems fair.
 
+  "SolidWorks has no part template"
+      Its Default Part template option is blank and no template file was
+      found. In SOLIDWORKS: Tools > Options > System Options > Default
+      Templates > Parts, pick Part.prtdot, then Try again. (If the option is
+      blank but the file is in SOLIDWORKS' template folder, the station uses
+      that file by itself.) A start that fails isn't counted: the person can
+      register again.
+
   A station's SOLIDWORKS is stuck
       Close it. The Recovery screen appears, and Resume starts it again.
 

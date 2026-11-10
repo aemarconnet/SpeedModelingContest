@@ -27,8 +27,8 @@ namespace Smc.SolidWorks.Grading
             string? partPath, string? imagePath)
         {
             var notes = new List<string>();
-            var template = app.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart);
-            var doc = app.NewDocument(template, 0, 0, 0) as ModelDoc2;
+            var template = PartTemplates.Find(app);
+            var doc = template == null ? null : app.NewDocument(template, 0, 0, 0) as ModelDoc2;
             if (doc == null)
             {
                 notes.Add("overlay: could not create a new part");
