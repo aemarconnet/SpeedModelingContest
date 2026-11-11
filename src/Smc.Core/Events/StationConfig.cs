@@ -13,8 +13,53 @@ namespace Smc.Core.Events
         /// <summary>"station" (a contest PC) or "host" (receives results and shows the combined leaderboard).</summary>
         public string Role { get; set; } = StationRole;
 
-        /// <summary>Unique per PC at an event (S1, S2...): it names where each result came from.</summary>
-        public string StationId { get; set; } = "S1";
+        /// <summary>
+        /// The ID staff typed, or "" for this PC's name (the default). Unique per PC at an event: it
+        /// names where each result came from. Use <see cref="StationId"/> to read it.
+        /// </summary>
+        [JsonProperty("StationId")]
+        public string StationIdSetting { get; set; } = "";
+
+        /// <summary>The PC <see cref="StationIdSetting"/> was typed on. On any other PC it doesn't apply.</summary>
+        public string StationIdPc { get; set; } = "";
+
+        /// <summary>
+        /// This PC's ID: the one staff typed on this PC, else this PC's name. A folder copied to
+        /// another PC gets that PC's name, so every PC can run from one copied folder (agreed
+        /// 2026-11-11). IDs from before then ("S1", "HOST", typed nowhere in particular) count as
+        /// not typed on this PC.
+        /// </summary>
+        [JsonIgnore]
+        public string StationId => StationIdIsAuto ? ThisPc : StationIdSetting.Trim();
+
+        [JsonIgnore]
+        public bool StationIdIsAuto =>
+            StationIdSetting.Trim().Length == 0 || !string.Equals(StationIdPc, ThisPc, System.StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Sets the ID typed on this PC; blank or this PC's own name means "this PC's name".</summary>
+        public void SetStationId(string id)
+        {
+            id = (id ?? "").Trim();
+            var auto = id.Length == 0 || string.Equals(id, ThisPc, System.StringComparison.OrdinalIgnoreCase);
+            StationIdSetting = auto ? "" : id;
+            StationIdPc = auto ? "" : ThisPc;
+        }
+
+        /// <summary>True for results this PC made, under its ID now or the one in station.json before.</summary>
+        public bool IsThisStation(string stationId) =>
+            string.Equals(stationId, StationId, System.StringComparison.OrdinalIgnoreCase)
+            || (StationIdSetting.Trim().Length > 0 && string.Equals(stationId, StationIdSetting.Trim(), System.StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>This PC's name (for tests: SMC_PC_NAME).</summary>
+        [JsonIgnore]
+        public static string ThisPc
+        {
+            get
+            {
+                var forced = System.Environment.GetEnvironmentVariable("SMC_PC_NAME");
+                return string.IsNullOrWhiteSpace(forced) ? System.Environment.MachineName : forced!.Trim();
+            }
+        }
 
         /// <summary>Event folder, absolute or relative to the app folder.</summary>
         public string Event { get; set; } = "";
@@ -55,8 +100,13 @@ namespace Smc.Core.Events
         /// <summary>local (this PC only), server (a host over the network), sharedFolder or usb.</summary>
         public string Mode { get; set; } = Local;
 
-        /// <summary>The host, for server mode: "http://192.168.1.50:8765".</summary>
+        /// <summary>
+        /// The host, for server mode: "http://192.168.1.50:8765". Blank (the default): the station
+        /// finds this event's host on the network by itself, and again if it moves (agreed 2026-11-11).
+        /// </summary>
         public string ServerUrl { get; set; } = "";
+
+        [JsonIgnore] public bool FindsHost => Is(Server) && string.IsNullOrWhiteSpace(ServerUrl);
 
         /// <summary>A folder every PC can reach, for sharedFolder mode (and a host that watches it).</summary>
         public string SharedFolder { get; set; } = "";

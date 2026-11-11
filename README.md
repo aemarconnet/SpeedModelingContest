@@ -99,14 +99,13 @@ Every station keeps its results first, then delivers them the way its
 | `sharedFolder` | into a shared folder | a file per person in the share | read from the share; no host needed |
 | `usb` | on a stick staff carry (Ctrl+Shift+U) | the host's list from the last sync | the host's from the last sync, plus this PC's |
 
-A station (give each one its own `StationId`):
+A station. Copy the same folder to every station: each one is named after its PC, and with no `ServerUrl` it finds the host on the network by itself (give `ServerUrl` only if the network blocks the search):
 
 ```json
 {
   "Role": "station",
-  "StationId": "S2",
   "Event": "events\\expo-2026",
-  "Delivery": { "Mode": "server", "ServerUrl": "http://192.168.1.50:8765" }
+  "Delivery": { "Mode": "server" }
 }
 ```
 
@@ -115,7 +114,6 @@ The host PC (no SOLIDWORKS needed):
 ```json
 {
   "Role": "host",
-  "StationId": "HOST",
   "Event": "events\\expo-2026",
   "Delivery": { "SharedFolder": "" },
   "Host": { "HttpPort": 8765 }

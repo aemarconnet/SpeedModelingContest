@@ -854,6 +854,7 @@ namespace Smc.App.Station
             idleReturn.Stop();
             // A process video still being made: let it finish (it doesn't need this thread).
             if (!videoTask.IsCompleted && !videoTask.Wait(TimeSpan.FromSeconds(60))) Log.Warn("Closed before the process video was finished");
+            hostSearch.Stop();
             TearDownDelivery(); // undelivered results stay in the outbox for the next start
             try { sw.ExitIfLaunchedAsync().Wait(TimeSpan.FromSeconds(70)); } catch (Exception ex) { Log.Warn("Closing SolidWorks: " + ex.Message); }
             sw.Dispose();

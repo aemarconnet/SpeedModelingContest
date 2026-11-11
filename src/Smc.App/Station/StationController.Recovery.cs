@@ -78,7 +78,7 @@ namespace Smc.App.Station
         // At start-up: an attempt this station didn't finish.
         private bool ShowInterruptedAttempt()
         {
-            var interrupted = Store.LoadAll().Where(a => a.Status == AttemptStatus.InProgress && string.Equals(a.StationId, station.StationId, StringComparison.OrdinalIgnoreCase)).ToList();
+            var interrupted = Store.LoadAll().Where(a => a.Status == AttemptStatus.InProgress && station.IsThisStation(a.StationId)).ToList();
             LivePart.Sweep(interrupted.Select(a => a.LivePath));
             // From before the clock was saved, or never got as far as modeling: nothing to resume.
             foreach (var old in interrupted.Where(a => a.Clock == null))

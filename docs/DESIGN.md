@@ -253,14 +253,19 @@ can't preview the drawing or open the key from the folder.
 ```json
 {
   "Role": "station",
-  "StationId": "S1",
+  "StationId": "",
+  "StationIdPc": "",
   "Event": "events\\2026-11-expo",
   "DrawingWidthPct": 40,
-  "Delivery": { "Mode": "server", "ServerUrl": "http://192.168.1.50:8765",
+  "Delivery": { "Mode": "server", "ServerUrl": "",
                 "SharedFolder": "", "UsbFolderName": "SMC", "UsbPath": "" },
   "Host": { "HttpPort": 8765, "ListenAddress": "" }
 }
 ```
+
+`StationId` blank means this PC's name, and `ServerUrl` blank in server
+mode means "find the host on the network", so one folder runs on every PC
+(section 11.1, "One folder for every PC").
 
 `Delivery.Mode` is one of `local | server | sharedFolder | usb` (default
 `local`; a station.json from before M4 loads as `local`). `Role: host`
@@ -918,6 +923,34 @@ the stations:
   default. Windows may still ask on a station the first time.
 - `Delivery.SearchAddress` asks one address instead of broadcasting
   (tests use 127.0.0.1, so nothing leaves the PC).
+
+**One folder for every PC** [Built 2026-11-11]. Alex asked to copy the app
+folder to each PC and run, with nothing to set per PC:
+- **The ID is the PC's name** by default: `StationId` blank in station.json
+  means `Environment.MachineName` (tests: `SMC_PC_NAME`). An ID staff type
+  in the admin panel is saved with the PC it was typed on (`StationIdPc`),
+  and on any other PC the copied folder goes back to that PC's name. IDs
+  from before (`"S1"`, `"HOST"`, saved with no PC) count as not typed, so
+  existing folders follow the PC too; results this PC made under its old ID
+  still count as its own (crash recovery). The host's beacon advertises the
+  same name.
+- **A station finds the host by itself:** delivery `server` with no
+  `ServerUrl` searches at start-up and every 15 s until one answers, and
+  again whenever the host stops answering, so a host that restarts on a new
+  address is found again. The address found is kept for this run only, never
+  written to station.json. Until a host answers, results wait in the outbox
+  and registrations go by the station's own records (as when a host is
+  away); the staff line says "Looking for the host on the network...", then
+  "Host: <PC> (<address>)". With more than one host for this event (not
+  expected: one per network), it keeps the one it has, else the first, and
+  logs the others. Only the first empty search is logged.
+- A typed address still works, and wins: it never searches then.
+- So the set-up is: on one PC choose station, server, blank address, save,
+  and copy that folder to every station. On the host PC choose host.
+- Verified 2026-11-11 on loopback: a station started first with no ID and no
+  address, showed "Looking for the host", found the host 6-16 s after it
+  started and reported as its PC name; when the host restarted on another
+  port, the station found it there 13 s later. Not yet on a real network.
 
 ### 11.2 Browser pages: live leaderboard and staff status [Built 2026-11-10]
 

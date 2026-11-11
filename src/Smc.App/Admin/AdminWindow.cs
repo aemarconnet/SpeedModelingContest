@@ -452,7 +452,7 @@ namespace Smc.App.Admin
             // This PC's role.
             var asStation = Named(new RadioButton { Content = "A contest station", GroupName = "role", IsChecked = !wasHost, FontSize = 15, Margin = new Thickness(0, 4, 24, 0) }, "This PC is a contest station");
             var asHost = Named(new RadioButton { Content = "The host: collects every station's results and shows the audience leaderboard", GroupName = "role", IsChecked = wasHost, FontSize = 15, Margin = new Thickness(0, 4, 0, 0) }, "This PC is the host");
-            var id = Input("Station ID", s.StationId, 220);
+            var id = Input("Station ID", s.StationIdIsAuto ? "" : s.StationIdSetting.Trim(), 220);
 
             // The host: its addresses, for the stations.
             var port = Input("Host port", s.Host.HttpPort.ToString(CultureInfo.InvariantCulture), 110);
@@ -560,7 +560,8 @@ namespace Smc.App.Admin
             });
             var check = Ui.Action("Test the address", async () =>
             {
-                if (!Uri.TryCreate(url.Text.Trim(), UriKind.Absolute, out _)) { Say("Type the host's address, like http://192.168.1.50:8765.", true); return; }
+                if (url.Text.Trim().Length == 0) { Say("Blank: this station finds the host by itself. Press Search the network to see which host it would find."); return; }
+                if (!Uri.TryCreate(url.Text.Trim(), UriKind.Absolute, out _)) { Say("Type the host's address, like http://192.168.1.50:8765, or leave it blank.", true); return; }
                 Say("Asking " + url.Text.Trim() + "...");
                 try
                 {
@@ -579,7 +580,7 @@ namespace Smc.App.Admin
             }, false);
             var stationCol = new StackPanel();
             stationCol.Children.Add(Labeled("Results travel by", mode));
-            stationCol.Children.Add(Labeled("Host address, for server", url));
+            stationCol.Children.Add(Labeled("Host address, for server: leave blank and this station finds the host by itself", url));
             stationCol.Children.Add(Ui.Row(8, search, check, Ui.Action("Use this host", UseSelected, false)));
             stationCol.Children.Add(found);
             var stationBox = Box("How this station reaches the host", stationCol);
@@ -588,15 +589,12 @@ namespace Smc.App.Admin
             var share = Input("Shared folder", s.Delivery.SharedFolder, 420);
             var width = Input("Drawing panel width (%)", s.DrawingWidthPct.ToString(CultureInfo.InvariantCulture), 90);
 
-            var lastStationId = wasHost ? "" : s.StationId;
             void ApplyRole()
             {
                 var host = asHost.IsChecked == true;
                 hostBox.IsEnabled = host;
                 stationBox.IsEnabled = !host;
                 width.IsEnabled = !host;
-                if (host && id.Text.Trim() != "HOST") { lastStationId = id.Text.Trim(); id.Text = "HOST"; }
-                if (!host && id.Text.Trim() == "HOST") id.Text = lastStationId;
             }
             asHost.Checked += (o, e) => ApplyRole();
             asStation.Checked += (o, e) => ApplyRole();
@@ -605,7 +603,7 @@ namespace Smc.App.Admin
             var col = new StackPanel { Margin = new Thickness(16) };
             col.Children.Add(new TextBlock { Text = "This PC is", FontSize = 14, FontWeight = FontWeights.SemiBold });
             col.Children.Add(new WrapPanel { Children = { asStation, asHost } });
-            col.Children.Add(Labeled("Its ID (each PC its own: S1, S2... and HOST)", id));
+            col.Children.Add(Labeled("Its ID: leave blank to use this PC's name (" + StationConfig.ThisPc + "), so a copied folder works on any PC. Type one only if two PCs share a name.", id));
             col.Children.Add(hostBox);
             col.Children.Add(stationBox);
             if (!wasHost && webLinks != null) col.Children.Add(webLinks);
@@ -615,20 +613,20 @@ namespace Smc.App.Admin
             {
                 var host = asHost.IsChecked == true;
                 var newId = id.Text.Trim();
-                if (newId.Length == 0) { Say("Give this PC an ID: S1, S2... for stations.", true); return; }
                 if (!int.TryParse(width.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var pct) || pct < 25 || pct > 60) { Say("The drawing panel width must be 25 to 60.", true); return; }
                 if (!int.TryParse(port.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var httpPort) || httpPort < 1024 || httpPort > 65535) { Say("The host port must be 1024 to 65535.", true); return; }
-                if (!host && Mode() == DeliveryConfig.Server &&
+                if (!host && Mode() == DeliveryConfig.Server && url.Text.Trim().Length > 0 &&
                     !(Uri.TryCreate(url.Text.Trim(), UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https")))
                 {
-                    Say("Give the host's address, like http://192.168.1.50:8765, or use Search the network.", true);
+                    Say("That isn't an address like http://192.168.1.50:8765. Leave it blank to find the host automatically.", true);
                     return;
                 }
                 if (!host && Mode() == DeliveryConfig.SharedFolderMode && share.Text.Trim().Length == 0) { Say("Give the shared folder.", true); return; }
 
-                var hostChanged = host != wasHost || (host && (httpPort != s.Host.HttpPort || share.Text.Trim() != s.Delivery.SharedFolder || newId != s.StationId));
+                var oldId = s.StationId;
+                s.SetStationId(newId);
+                var hostChanged = host != wasHost || (host && (httpPort != s.Host.HttpPort || share.Text.Trim() != s.Delivery.SharedFolder || s.StationId != oldId));
                 s.Role = host ? StationConfig.HostRole : StationConfig.StationRole;
-                s.StationId = newId;
                 s.Host.HttpPort = httpPort;
                 if (!host)
                 {
@@ -638,7 +636,7 @@ namespace Smc.App.Admin
                 }
                 s.Delivery.SharedFolder = share.Text.Trim();
                 s.Save(ctx.AppFolder);
-                Log.Info("Admin: settings saved (" + s.Role + " " + s.StationId + (host ? ", port " + httpPort : ", " + s.Delivery.Mode + " " + s.Delivery.ServerUrl) + ")");
+                Log.Info("Admin: settings saved (" + s.Role + " " + s.StationId + (s.StationIdIsAuto ? " (this PC's name)" : "") + (host ? ", port " + httpPort : ", " + s.Delivery.Mode + " " + (s.Delivery.FindsHost ? "(finds the host)" : s.Delivery.ServerUrl)) + ")");
                 if (hostChanged)
                 {
                     ctx.RestartRequested = true;

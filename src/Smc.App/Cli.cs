@@ -294,7 +294,7 @@ namespace Smc.App
             if (Smc.Core.Events.StationConfig.Load(AppFolder) == null)
             {
                 var relative = folder.StartsWith(AppFolder, StringComparison.OrdinalIgnoreCase) ? folder.Substring(AppFolder.Length) : folder;
-                new Smc.Core.Events.StationConfig { StationId = "S1", Event = relative }.Save(AppFolder);
+                new Smc.Core.Events.StationConfig { Event = relative }.Save(AppFolder); // ID: this PC's name
                 Console.WriteLine("station.json created: this PC runs the sample event.");
             }
             return 0;

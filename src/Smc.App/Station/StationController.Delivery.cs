@@ -47,9 +47,14 @@ namespace Smc.App.Station
             var d = DeliverySettings;
             try
             {
-                if (d.Is(DeliveryConfig.Server))
+                if (d.Is(DeliveryConfig.Server) && HostUrl == null)
                 {
-                    hostClient = new ServerClient(d.ServerUrl, package!.NetworkKey, station.StationId);
+                    // No address: results wait in the outbox until the search finds the host.
+                    delivery = new DeliveryService(Store.OutboxFolder, null, "the host, once found");
+                }
+                else if (d.Is(DeliveryConfig.Server))
+                {
+                    hostClient = new ServerClient(HostUrl!, package!.NetworkKey, station.StationId);
                     delivery = new DeliveryService(Store.OutboxFolder, hostClient.PutAttempt, "the host at " + hostClient.BaseUri);
                     registrations = new ServerRegistrations(hostClient);
                     _ = CheckHostAsync(hostClient);
@@ -88,6 +93,7 @@ namespace Smc.App.Station
                 _ = RefreshBoardAsync();
             }
             SetUpWeb();
+            SetUpHostSearch();
         }
 
         private void TearDownDelivery()
@@ -358,6 +364,7 @@ namespace Smc.App.Station
                     : "Results not yet delivered: " + waiting);
             if (remoteUnreachable)
                 parts.Add(hostClient != null ? "Host unreachable: this board may be out of date" : "Shared folder unreachable: this board may be out of date");
+            if (HostSearchNote() is string searchNote) parts.Add(searchNote);
             if (webProblem.Length > 0) parts.Add(webProblem);
             else if (WebBoardUrl() is string board) parts.Add("Live board on your phone: " + board);
             window.SetStaffStatus(parts.Count == 0 ? null : string.Join("   ·   ", parts));

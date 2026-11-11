@@ -122,9 +122,10 @@ namespace Smc.Core.Delivery
         /// <summary>
         /// Asks the network for hosts and collects the answers for <paramref name="wait"/>.
         /// <paramref name="onlyAt"/> asks one address instead of broadcasting (tests use 127.0.0.1,
-        /// so nothing listens beyond this PC). Never throws for network trouble: it finds nothing.
+        /// so nothing listens beyond this PC). Never throws for network trouble: it finds nothing. <paramref name="quiet"/>
+        /// logs nothing when nothing answers (a station that keeps looking).
         /// </summary>
-        public static async Task<List<FoundHost>> SearchAsync(byte[] networkKey, int port, TimeSpan wait, string? onlyAt = null, CancellationToken cancel = default)
+        public static async Task<List<FoundHost>> SearchAsync(byte[] networkKey, int port, TimeSpan wait, string? onlyAt = null, CancellationToken cancel = default, bool quiet = false)
         {
             var found = new Dictionary<string, FoundHost>(StringComparer.OrdinalIgnoreCase);
             var nonce = Convert.ToBase64String(Seal16());
@@ -140,6 +141,9 @@ namespace Smc.Core.Delivery
             {
                 using (var udp = new UdpClient(new IPEndPoint(targeted ? IPAddress.Loopback : IPAddress.Any, 0)) { EnableBroadcast = !targeted })
                 {
+                    // A PC with nothing listening answers "port unreachable", which would end the wait early.
+                    const int SIO_UDP_CONNRESET = -1744830452;
+                    try { udp.Client.IOControl(SIO_UDP_CONNRESET, new byte[] { 0 }, null); } catch (SocketException) { }
                     foreach (var t in targets)
                     {
                         try { await udp.SendAsync(bytes, bytes.Length, new IPEndPoint(t, port)).ConfigureAwait(false); }
@@ -164,7 +168,8 @@ namespace Smc.Core.Delivery
             {
                 Log.Warn("Host search failed: " + ex.Message);
             }
-            Log.Info("Host search on port " + port + (targeted ? " at " + onlyAt : "") + ": " + found.Count + " found" +
+            if (!quiet || found.Count > 0)
+                Log.Info("Host search on port " + port + (targeted ? " at " + onlyAt : "") + ": " + found.Count + " found" +
                      (found.Count > 0 ? " (" + string.Join(", ", found.Values.Select(h => h.Url + " " + h.EventId + (h.SameEvent ? "" : " [other]"))) + ")" : ""));
             return found.Values.OrderByDescending(h => h.SameEvent).ThenBy(h => h.Url, StringComparer.OrdinalIgnoreCase).ToList();
         }
@@ -285,7 +290,7 @@ namespace Smc.Core.Delivery
                 EventId = eventId,
                 EventName = eventName.Length > 120 ? eventName.Substring(0, 120) : eventName,
                 Port = httpPort,
-                Pc = Environment.MachineName,
+                Pc = Smc.Core.Events.StationConfig.ThisPc,
                 App = AppInfo.Version,
                 Proof = HostDiscovery.Proof(networkKey, q.Nonce, eventId, httpPort),
             };
