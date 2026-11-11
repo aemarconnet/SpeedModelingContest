@@ -26,7 +26,7 @@ namespace Smc.App.Prepare
 
         private readonly TextBox name, eventId, timeLimit, brainstorm, t1, t2, readme, template, consent, log;
         private readonly PartFields part1, part2;
-        private readonly CheckBox twoParts, recordProcess, replace, useHere;
+        private readonly CheckBox twoParts, recordProcess, replace, useHere, askPassword;
         private readonly PasswordBox password, confirm;
         private readonly TextBlock error, target;
         private readonly Button prepare;
@@ -92,6 +92,7 @@ namespace Smc.App.Prepare
             Section(col, "Output");
             replace = Check(col, "Replace an existing event with this ID (the old folder is kept, renamed)", false);
             useHere = Check(col, "Use this event on this station", true);
+            askPassword = Check(col, "Ask for the password when a station starts (off: stations open by themselves; staff actions always need it)", false);
 
             error = new TextBlock { Foreground = Ui.Brush("DangerBrush"), FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
             col.Children.Add(error);
@@ -218,6 +219,7 @@ namespace Smc.App.Prepare
                 EventsFolder = EventPreparer.DefaultEventsFolder,
                 Replace = replace.IsChecked == true,
                 UseOnThisStation = useHere.IsChecked == true,
+                OpenWithoutPassword = askPassword.IsChecked != true,
             };
         }
 

@@ -18,6 +18,14 @@ Prepare the event, on any PC with SOLIDWORKS:
   encrypted. Keep the password safe: it can't be recovered. If it's lost,
   prepare the event again.
 
+  The app opens the event without the password (the event folder holds an
+  unlock file, event.unlock): participants never see a password screen.
+  The password is only for staff: the admin panel, quit, abort, diagnostics
+  and recovery. To ask for it at start as well, tick "Ask for the password
+  when a station starts" when preparing, or use the admin panel (Network
+  and settings, Password at start). Events prepared with an earlier version
+  ask for it until you turn this on there once, before copying the folder.
+
 Copy events\<event id>\ to every PC.
 
 Check each SOLIDWORKS version you will use, once:
@@ -29,7 +37,7 @@ Check each SOLIDWORKS version you will use, once:
 
 Set up once, then copy one folder to every PC:
 
-  1. On one PC, unlock the event and open the admin panel (Ctrl+Shift+A,
+  1. On one PC, start the app and open the admin panel (Ctrl+Shift+A,
      then Network and settings). Choose "This PC is: A contest station",
      results travel by "server", leave the host address blank, and Save.
   2. Copy that whole app folder to every PC, before anyone competes on it
@@ -40,7 +48,7 @@ Set up once, then copy one folder to every PC:
          again if the host restarts on another address. Until then it shows
          "Looking for the host on the network..." and keeps its results.
   3. On the host PC only: admin panel, "This PC is: The host", Save. The
-     app restarts as the host; unlock it. It needs no SOLIDWORKS.
+     app restarts as the host. It needs no SOLIDWORKS.
 
   The first time the host runs, Windows asks whether to let it on the
   network: allow it on the venue's network. A station may ask too.
@@ -79,7 +87,8 @@ On each contest PC:
 
 With the real PCs and network, before the doors open:
 
-  [ ] Each station and the host unlock with the password.
+  [ ] Each station and the host open the event by themselves (no password
+      screen), and the admin panel still asks for the password.
   [ ] Someone competes on each station, by hand, in SOLIDWORKS:
       sketches with dimensions, features through their dialogs, material.
   [ ] Their result appears on the host, and on the other stations' boards.

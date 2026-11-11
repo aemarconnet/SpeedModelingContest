@@ -103,6 +103,12 @@ namespace Smc.App.Station
                     var swept = TempKeyFiles.SweepLeftovers();
                     if (swept > 0) Log.Warn("Removed " + swept + " decrypted-key folder(s) left by an earlier crash");
                 }
+                // An event with its unlock file opens without the password; staff actions still ask for it.
+                if (!package.IsUnlocked && package.HasUnlockFile)
+                {
+                    var p = package;
+                    if (await Task.Run(() => p.UnlockWithFile())) Log.Info("Event opened with its unlock file: no password at start");
+                }
                 if (!package.IsUnlocked)
                 {
                     ShowUnlock();

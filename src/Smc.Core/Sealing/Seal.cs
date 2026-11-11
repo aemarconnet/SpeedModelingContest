@@ -71,6 +71,29 @@ namespace Smc.Core.Sealing
         }
 
         public static byte[] NewSalt() => Seal.Random(16);
+
+        /// <summary>
+        /// The file keys only, for an event's unlock file (DESIGN.md 4.2): they open the sealed
+        /// files but can't be turned back into the password, so they don't pass the password check.
+        /// </summary>
+        public byte[] ExportFileKeys()
+        {
+            var b = new byte[Enc.Length + Mac.Length];
+            Buffer.BlockCopy(Enc, 0, b, 0, Enc.Length);
+            Buffer.BlockCopy(Mac, 0, b, Enc.Length, Mac.Length);
+            return b;
+        }
+
+        /// <summary>Keys from <see cref="ExportFileKeys"/>. Their <see cref="Check"/> matches no password.</summary>
+        public static SealKeys FromFileKeys(byte[] fileKeys)
+        {
+            if (fileKeys == null || fileKeys.Length != 64) throw new SealException("The unlock file isn't valid.");
+            var enc = new byte[32];
+            var mac = new byte[32];
+            Buffer.BlockCopy(fileKeys, 0, enc, 0, 32);
+            Buffer.BlockCopy(fileKeys, 32, mac, 0, 32);
+            return new SealKeys(enc, mac, "");
+        }
     }
 
     /// <summary>

@@ -445,6 +445,50 @@ namespace Smc.App.Admin
                 Margin = new Thickness(0, 14, 0, 0),
             };
 
+        // Whether the app asks for the event password at start (agreed 2026-11-11: by default it
+        // doesn't; the event folder holds an unlock file). Staff actions always ask for it.
+        private UIElement PasswordAtStartBox()
+        {
+            var state = new TextBlock { FontSize = 15, TextWrapping = TextWrapping.Wrap };
+            Button? toggle = null;
+            void Show()
+            {
+                var open = ctx.Package.HasUnlockFile;
+                state.Text = open
+                    ? "The app opens this event without the password: its folder holds an unlock file (event.unlock), and so does every copy of it. The admin panel, quit, abort and recovery still ask for the password."
+                    : "The app asks for the event password when it starts.";
+                toggle!.Content = open ? "Ask for the password at start" : "Open without the password";
+            }
+            toggle = Ui.Action("Open without the password", () =>
+            {
+                try
+                {
+                    if (ctx.Package.HasUnlockFile)
+                    {
+                        ctx.Package.DeleteUnlockFile();
+                        Log.Info("Admin: unlock file removed: the password is asked at start");
+                        Say("From the next start, this folder asks for the password. Copies made earlier still open without it: delete event.unlock from them too.");
+                    }
+                    else
+                    {
+                        ctx.Package.SaveUnlockFile();
+                        Log.Info("Admin: unlock file written: no password at start");
+                        Say("From the next start, this folder opens without the password, and so does any copy made from it now.");
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    Say("Couldn't change it: " + ex.Message, true);
+                }
+                Show();
+            }, false);
+            Show();
+            var col = new StackPanel();
+            col.Children.Add(state);
+            col.Children.Add(Ui.Row(10, toggle));
+            return Box("Password at start", col);
+        }
+
         private UIElement SettingsTab(StationConfig s)
         {
             var wasHost = s.IsHost;
@@ -607,6 +651,7 @@ namespace Smc.App.Admin
             col.Children.Add(hostBox);
             col.Children.Add(stationBox);
             if (!wasHost && webLinks != null) col.Children.Add(webLinks);
+            if (ctx.Package.IsSealed) col.Children.Add(PasswordAtStartBox());
             col.Children.Add(Labeled("Shared folder (optional): stations set to sharedFolder deliver here, and a host takes results in from it", share));
             col.Children.Add(Labeled("Drawing panel width (%), on a station", width));
             col.Children.Add(Ui.Row(14, Ui.Action("Save settings", () =>

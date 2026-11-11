@@ -218,6 +218,23 @@ can't preview the drawing or open the key from the folder.
     versions.
 - At event start the admin unlocks each station once with the password.
   The derived key stays in process memory only.
+- **No password at start** [Built 2026-11-11, Alex's choice]: Prepare Event
+  writes `event.unlock` into the event folder by default. It holds the
+  encryption and MAC keys (not the password, the master key or anything
+  that passes `adminPasswordCheck`), so the station and host open the event
+  by themselves, and every copy of the folder does too. Staff actions
+  (admin panel, quit, abort, diagnostics, recovery) still ask for the
+  password: `CheckPassword` derives from the password only.
+  - Trade-off, agreed: File > Open still can't show the drawings or keys,
+    but anyone with the folder and programming skill could decrypt them
+    (and sealed-at-rest attempt files) with the unlock file.
+  - The unlock file names its event; one from another preparation of the
+    same event ID doesn't open it (checked against `event.sealed` first),
+    and the password screen appears. Tampering is still caught.
+  - Prepare Event's "Ask for the password when a station starts" (CLI
+    `--ask-password`) writes no file. The admin panel's Network and
+    settings tab turns it on or off for a folder (and the copies made
+    from it afterwards), which also opens events sealed before this.
   - Unlocking opens every sealed file, so a damaged or swapped file is
     found before anyone competes.
   - It also compares `event.json` with the sealed copy of the rules: an

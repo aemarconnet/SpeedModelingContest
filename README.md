@@ -134,8 +134,13 @@ The host PC (no SOLIDWORKS needed):
   results are made only in the admin panel on the host. A one-PC contest
   (a station whose results stay on that PC, delivery `local`) serves the same
   pages itself, at `http://<that PC>:8765/`.
-- **The host** starts with `SpeedModelingContest.exe` (or `... host`), unlocks
-  with the event password, and shows the combined leaderboard for the
+- **No password at start:** events prepared now hold an unlock file
+  (`event.unlock`), so stations and the host open by themselves. The event
+  password is asked only for staff actions (admin panel, quit, abort,
+  diagnostics, recovery). Prepare Event can keep the start-up password, and
+  the admin panel turns it on or off for an event folder.
+- **The host** starts with `SpeedModelingContest.exe` (or `... host`), opens
+  the event (with the password if it has no unlock file), and shows the combined leaderboard for the
   audience: each new finisher is announced for 10 s, and a long board
   scrolls slowly. Its status line gives the address for the stations'
   `ServerUrl`, and the stations it has heard from.

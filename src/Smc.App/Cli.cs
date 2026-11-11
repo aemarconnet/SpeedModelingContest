@@ -90,7 +90,7 @@ namespace Smc.App
             Console.WriteLine("  SpeedModelingContest.exe open-docs                   (documents open in SolidWorks, as the integrity check sees them)");
             Console.WriteLine("  SpeedModelingContest.exe check-solidworks [folder]   (run once per SolidWorks version: every call the station uses, plus the grading regression; writes a report)");
             Console.WriteLine("  SpeedModelingContest.exe make-video <attemptFolder> [--event <eventFolder>] [--password-file <file>] [--out video.mp4]   (rebuilds the process video from its shots)");
-            Console.WriteLine("  SpeedModelingContest.exe prepare-event <plainEventFolder> --password-file <file> [--out <eventsFolder>] [--id <eventId>] [--name <name>] [--replace] [--use]");
+            Console.WriteLine("  SpeedModelingContest.exe prepare-event <plainEventFolder> --password-file <file> [--out <eventsFolder>] [--id <eventId>] [--name <name>] [--replace] [--use] [--ask-password]   (--ask-password: stations ask for the password at start)");
             Console.WriteLine("                                                    (seals a plain event: drawings, keys and rules, DESIGN.md 13)");
             Console.WriteLine("  SpeedModelingContest.exe prepare [plainEventFolder]  (the Prepare Event window)");
             Console.WriteLine("  SpeedModelingContest.exe probe-recent [folder]      (which saves and opens reach SolidWorks' Recent list)");
@@ -116,6 +116,7 @@ namespace Smc.App
             request.Settings.Name = Option(args, "--name") ?? request.Settings.Name;
             request.Replace = Has(args, "--replace");
             request.UseOnThisStation = Has(args, "--use");
+            request.OpenWithoutPassword = !Has(args, "--ask-password");
             if (string.Equals(Path.Combine(request.EventsFolder, request.Settings.EventId).TrimEnd('\\'), source.Folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The sealed event would replace its own source folder; give it another --id or --out.");
 

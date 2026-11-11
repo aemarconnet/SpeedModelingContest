@@ -95,7 +95,83 @@ namespace Smc.Core.Events
             if (!IsSealed) return true;
             var k = Derive(password);
             if (!k.Matches(Config.AdminPasswordCheck)) return false;
+            OpenWith(k);
+            return true;
+        }
 
+        // ---------------------------------------------------------------- the unlock file
+
+        /// <summary>
+        /// event.unlock: the file keys, so stations open the event without the password (agreed
+        /// with Alex 2026-11-11). Staff actions still need the password: the file can't pass
+        /// <see cref="CheckPassword"/>. Anyone with the folder and the know-how could decrypt the
+        /// drawings and keys with it; File &gt; Open still can't.
+        /// </summary>
+        public const string UnlockFileName = "event.unlock";
+
+        public bool HasUnlockFile => IsSealed && File.Exists(Config.Resolve(UnlockFileName));
+
+        /// <summary>
+        /// Opens the event with its unlock file, if it has one (off the UI thread: it checks every
+        /// sealed file). False if there is none, or it doesn't fit this event (prepared again);
+        /// then the password is needed. <see cref="SealException"/> if the event was tampered with.
+        /// </summary>
+        public bool UnlockWithFile()
+        {
+            if (!IsSealed) return true;
+            if (!HasUnlockFile) return false;
+            SealKeys k;
+            try
+            {
+                var file = JsonConvert.DeserializeObject<UnlockFile>(File.ReadAllText(Config.Resolve(UnlockFileName)));
+                if (file == null || file.EventId != Config.EventId) return false;
+                k = SealKeys.FromFileKeys(Convert.FromBase64String(file.Keys));
+            }
+            catch (Exception ex) when (ex is JsonException || ex is FormatException || ex is SealException || ex is IOException)
+            {
+                Log.Warn(UnlockFileName + " can't be read: " + ex.Message);
+                return false;
+            }
+            try
+            {
+                // The secrets file is the first thing opened: a wrong key fails there, before any check of the parts.
+                Seal.OpenFile(k, Label(Config.EventId, "event"), Config.Resolve(EventConfig.SecretsFileName));
+            }
+            catch (SealException)
+            {
+                Log.Warn(UnlockFileName + " doesn't open this event (prepared again?): the password is needed");
+                return false;
+            }
+            OpenWith(k);
+            return true;
+        }
+
+        /// <summary>Writes the unlock file into the event folder (an unlocked sealed event).</summary>
+        public void SaveUnlockFile()
+        {
+            RequireUnlocked();
+            if (!IsSealed) return;
+            var json = JsonConvert.SerializeObject(new UnlockFile { EventId = Config.EventId, Keys = Convert.ToBase64String(keys!.ExportFileKeys()) }, Formatting.Indented);
+            File.WriteAllText(Config.Resolve(UnlockFileName), json);
+        }
+
+        /// <summary>Removes the unlock file: stations ask for the password again.</summary>
+        public void DeleteUnlockFile()
+        {
+            var path = Config.Resolve(UnlockFileName);
+            if (File.Exists(path)) File.Delete(path);
+        }
+
+        private sealed class UnlockFile
+        {
+            public int V { get; set; } = 1;
+            public string Note { get; set; } = "Opens this event's sealed files without the password. Staff actions still need the password. Delete this file to ask for the password at start.";
+            public string EventId { get; set; } = "";
+            public string Keys { get; set; } = "";
+        }
+
+        private void OpenWith(SealKeys k)
+        {
             var text = Encoding.UTF8.GetString(Seal.OpenFile(k, Label(Config.EventId, "event"), Config.Resolve(EventConfig.SecretsFileName)));
             var secrets = JsonConvert.DeserializeObject<EventSecrets>(text) ?? throw new SealException(EventConfig.SecretsFileName + " is empty.");
             var changed = SettingsChanges(secrets.Settings, Config.SettingsText());
@@ -114,7 +190,6 @@ namespace Smc.Core.Events
             }
             keys = k;
             Secrets = secrets;
-            return true;
         }
 
         /// <summary>For staff actions on an unlocked station (quit, abort): is this the event's password?</summary>
@@ -224,6 +299,9 @@ namespace Smc.Core.Events
         public string Password { get; set; } = "";
         public int Iterations { get; set; } = SealKeys.DefaultIterations;
         public string PreparedWith { get; set; } = "";
+
+        /// <summary>Write event.unlock, so stations open without the password (the default since 2026-11-11).</summary>
+        public bool OpenWithoutPassword { get; set; } = true;
     }
 
     /// <summary>Writes a sealed event folder (DESIGN.md 3, 4.2).</summary>
@@ -306,6 +384,11 @@ namespace Smc.Core.Events
                 {
                     if (!check.ReadDrawing(i).SequenceEqual(r.Drawings[i]) || !check.ReadKey(i).SequenceEqual(r.Keys[i]))
                         throw new InvalidOperationException("Part " + (i + 1) + " didn't decrypt to the original files.");
+                }
+                if (r.OpenWithoutPassword)
+                {
+                    check.SaveUnlockFile();
+                    if (!EventPackage.Load(staging).UnlockWithFile()) throw new InvalidOperationException("The sealed event didn't open with its own unlock file.");
                 }
             }
             catch

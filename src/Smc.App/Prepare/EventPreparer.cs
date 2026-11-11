@@ -30,6 +30,9 @@ namespace Smc.App.Prepare
 
         /// <summary>Point this PC's station.json at the new event.</summary>
         public bool UseOnThisStation { get; set; }
+
+        /// <summary>Write the unlock file, so stations open without the password (default on).</summary>
+        public bool OpenWithoutPassword { get; set; } = true;
     }
 
     /// <summary>
@@ -132,10 +135,14 @@ namespace Smc.App.Prepare
                 ReadmePath = r.ReadmePath,
                 TemplatePath = r.TemplatePath,
                 Password = r.Password,
+                OpenWithoutPassword = r.OpenWithoutPassword,
                 PreparedWith = "Speed Modeling Contest " + AppInfo.Version + ", " + keys.Connection.Display,
             };
             var folder = await Task.Run(() => EventSealer.Write(r.EventsFolder, request, r.Replace));
             progress("Sealed event written to " + folder + ", and checked: it unlocks with the password and reads back.");
+            progress(r.OpenWithoutPassword
+                ? "Stations open it without the password (event.unlock is in the folder); the password is still needed for staff actions."
+                : "Stations ask for the password when they start.");
 
             if (r.UseOnThisStation)
             {

@@ -82,6 +82,12 @@ namespace Smc.App.Host
                     ?? throw new InvalidDataException("No " + StationConfig.FileName + " beside the app: the host needs one naming the event.");
                 if (package == null) package = EventPackage.Load(station.EventFolder(AppFolder));
                 window.Title = "Speed Modeling Contest host · " + Event.Name;
+                // An event with its unlock file opens without the password; staff actions still ask for it.
+                if (!package.IsUnlocked && package.HasUnlockFile)
+                {
+                    var p = package;
+                    if (await Task.Run(() => p.UnlockWithFile())) Log.Info("Event opened with its unlock file: no password at start");
+                }
                 if (!package.IsUnlocked)
                 {
                     ShowUnlock();
