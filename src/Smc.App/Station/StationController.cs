@@ -89,8 +89,18 @@ namespace Smc.App.Station
             window.Show(Screens.Message("Preparing the station", "Loading the event..."));
             try
             {
-                station = StationConfig.Load(AppFolder)
-                    ?? throw new InvalidDataException("No " + StationConfig.FileName + " beside the app. Prepare an event, or create a sample one with \"SpeedModelingContest.exe make-sample-event\".");
+                joinSearch?.Stop();
+                joinSearch = null;
+                var loaded = StationConfig.Load(AppFolder);
+                if (loaded == null || string.IsNullOrWhiteSpace(loaded.Event))
+                {
+                    // Only the app, no event yet: join a host and get its exam (DESIGN.md 11.3).
+                    station = loaded ?? new StationConfig();
+                    Log.Info("No event chosen on this PC yet: showing the set-up screen");
+                    ShowSetup();
+                    return;
+                }
+                station = loaded;
                 var folder = station.EventFolder(AppFolder);
                 // Keep an unlocked event across "Try again", unless station.json now names another one.
                 if (package == null || !string.Equals(package.Config.Folder, folder, StringComparison.OrdinalIgnoreCase))
@@ -153,6 +163,7 @@ namespace Smc.App.Station
         {
             window.Show(Screens.Message("Preparing the station",
                 "Starting SolidWorks and checking the answer key" + (Event.Stages.Count > 1 ? "s" : "") + ". This can take a minute."));
+            await PrepareSolidWorksSettingsAsync();
             await LoadKeysCoreAsync(selfTest: true);
             Log.Info("Attempts start from the part template " + await sw.CheckPartTemplateAsync(Event.TemplatePath));
             SetUpDelivery();
@@ -172,6 +183,7 @@ namespace Smc.App.Station
             {
                 await Task.Run(() => files.Dispose());
             }
+            swInfo = loaded.Connection;
             Log.Info("Station ready on " + loaded.Connection.Display);
             var secrets = package!.Secrets;
             for (var i = 0; secrets != null && i < loaded.Keys.Count && i < secrets.Stages.Count; i++)
@@ -193,6 +205,13 @@ namespace Smc.App.Station
 
         private void ShowIdle()
         {
+            // A participant's SolidWorks settings go before anyone else sits down (DESIGN.md 5.5).
+            if (settingsUsed && attempt == null)
+            {
+                idleReturn.Stop();
+                _ = RestoreStationSettingsAsync(ShowIdle);
+                return;
+            }
             idleReturn.Stop();
             pending = null;
             ReleaseReservation(); // back to idle before Start: the person may register again
@@ -234,6 +253,8 @@ namespace Smc.App.Station
                     StageCount = Event.Stages.Count,
                     StartedUtc = DateTime.UtcNow,
                 };
+                if (settingsNote != null) attempt.AdminNotes.Add(settingsNote);
+                settingsNote = null;
                 pending = null;
                 pendingAttemptId = null; // Start pressed: the reservation is permanent (DESIGN.md 10)
                 reservedHash = null;
@@ -863,6 +884,7 @@ namespace Smc.App.Station
             hostSearch.Stop();
             TearDownDelivery(); // undelivered results stay in the outbox for the next start
             try { sw.ExitIfLaunchedAsync().Wait(TimeSpan.FromSeconds(70)); } catch (Exception ex) { Log.Warn("Closing SolidWorks: " + ex.Message); }
+            RestoreSolidWorksSettingsAtShutdown();
             sw.Dispose();
             Log.Info("Station closed");
         }

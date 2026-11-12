@@ -71,15 +71,15 @@ asks for the password once when it starts, and again to quit, abort or open
 diagnostics.
 
 **Sealed sample events on the dev PC.** The end-to-end tests seal copies of
-the sample into `dist\m3\events`:
-- `sample-sealed`, which `dist\m3\station.json` runs;
+the sample into `dist\test\m3\events`:
+- `sample-sealed`, which `dist\test\m3\station.json` runs;
 - `sample-timed`, with a 40 s limit;
 - `sample-gui`, first made through the Prepare Event window (25 min limit);
 - `sample-regress`, a spare copy for regression runs;
 - `sample-tampered`, which must refuse to unlock.
 
 Their admin password is `SOLIDWORKS_ROCKS`. To try the Unlock screen,
-run `.\dist\m3\SpeedModelingContest.exe`. The `dist` folder isn't in git,
+run `.\dist\test\m3\SpeedModelingContest.exe`. The `dist` folder isn't in git,
 so these events exist only on the dev PC. The password is for these
 synthetic samples only: never reuse it for a real event, and don't write a
 real event's password here.
@@ -98,6 +98,15 @@ Every station keeps its results first, then delivers them the way its
 | `server` | over the network to the host PC | asked of the host as each person registers | the host's, every 5 s |
 | `sharedFolder` | into a shared folder | a file per person in the share | read from the share; no host needed |
 | `usb` | on a stick staff carry (Ctrl+Shift+U) | the host's list from the last sync | the host's from the last sync, plus this PC's |
+
+**Joining a host (0.5.0).** A PC with only the app, and no event folder,
+shows a Join screen: it lists the hosts on the network, staff type the
+host's join code (shown under the host's leaderboard) and, once, the event
+password, and the host sends
+it the active exam. The PC then runs as a station and finds the host by
+itself. A host can hold several exams under `events\` and switch the
+active one in the same tab. Stations send the host a heartbeat every 10 s,
+so the host shows each as ready, competing or away. DESIGN.md 11.3 to 11.5.
 
 A station. Copy the same folder to every station: each one is named after its PC, and with no `ServerUrl` it finds the host on the network by itself (give `ServerUrl` only if the network blocks the search):
 

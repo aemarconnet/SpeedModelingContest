@@ -149,10 +149,37 @@ namespace Smc.Core.Events
         /// <summary>Writes the unlock file into the event folder (an unlocked sealed event).</summary>
         public void SaveUnlockFile()
         {
-            RequireUnlocked();
             if (!IsSealed) return;
-            var json = JsonConvert.SerializeObject(new UnlockFile { EventId = Config.EventId, Keys = Convert.ToBase64String(keys!.ExportFileKeys()) }, Formatting.Indented);
-            File.WriteAllText(Config.Resolve(UnlockFileName), json);
+            File.WriteAllText(Config.Resolve(UnlockFileName), UnlockFileText());
+        }
+
+        /// <summary>The unlock file's contents, for a host that sends its exam to a joining PC (DESIGN.md 11.3).</summary>
+        public string UnlockFileText()
+        {
+            RequireUnlocked();
+            if (!IsSealed) throw new InvalidOperationException("A plain event has no unlock file.");
+            return JsonConvert.SerializeObject(new UnlockFile { EventId = Config.EventId, Keys = Convert.ToBase64String(keys!.ExportFileKeys()) }, Formatting.Indented);
+        }
+
+        /// <summary>
+        /// What a joining PC must prove it can compute from the event password before the host
+        /// sends it the exam (DESIGN.md 11.3). The host has it from its open keys; it opens nothing.
+        /// </summary>
+        public byte[] JoinSecret()
+        {
+            RequireUnlocked();
+            if (!IsSealed) throw new InvalidOperationException("A plain event has no password.");
+            return JoinSecret(keys!);
+        }
+
+        /// <summary>The same value from the password as staff type it on the joining PC (about 0.4 s).</summary>
+        public static byte[] JoinSecret(string password, byte[] salt, int iterations) =>
+            JoinSecret(SealKeys.Derive(password ?? "", salt, iterations));
+
+        private static byte[] JoinSecret(SealKeys k)
+        {
+            using (var h = new HMACSHA256(k.ExportFileKeys()))
+                return h.ComputeHash(Encoding.ASCII.GetBytes("smc join password v1"));
         }
 
         /// <summary>Removes the unlock file: stations ask for the password again.</summary>

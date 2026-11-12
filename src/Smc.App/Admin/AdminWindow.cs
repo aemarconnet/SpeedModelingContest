@@ -64,6 +64,15 @@ namespace Smc.App.Admin
         /// <summary>While this PC serves the browser pages: their port.</summary>
         public int WebPort { get; set; }
         public bool SyncUsbRequested { get; set; }
+
+        /// <summary>At a running host: its join code as staff read it out (DESIGN.md 11.3), shown only here.</summary>
+        public Func<string>? JoinCode { get; set; }
+
+        /// <summary>At a running host: makes a new join code (the old one stops working) and returns it.</summary>
+        public Func<string>? NewJoinCode { get; set; }
+
+        /// <summary>At a station: staff asked to join another host's event; the Join screen opens when the panel closes.</summary>
+        public bool JoinRequested { get; set; }
     }
 
     /// <summary>The admin panel (DESIGN.md 13): Ctrl+Shift+A and the event password, on station and host.</summary>
@@ -99,6 +108,7 @@ namespace Smc.App.Admin
             tabs.Items.Add(new TabItem { Header = "Results", Content = ResultsTab() });
             tabs.Items.Add(new TabItem { Header = "Leaderboard and data", Content = DataTab() });
             if (ctx.Station != null) tabs.Items.Add(new TabItem { Header = "Network and settings", Content = SettingsTab(ctx.Station) });
+            if (ctx.Host != null && ctx.Station != null) tabs.Items.Add(new TabItem { Header = "Stations and exams", Content = StationsTab(ctx.Station) });
             if (ctx.Host != null) tabs.Items.Add(new TabItem { Header = "Reservations", Content = ReservationsTab() });
 
             var dock = new DockPanel();
@@ -627,6 +637,15 @@ namespace Smc.App.Admin
             stationCol.Children.Add(Labeled("Host address, for server: leave blank and this station finds the host by itself", url));
             stationCol.Children.Add(Ui.Row(8, search, check, Ui.Action("Use this host", UseSelected, false)));
             stationCol.Children.Add(found);
+            if (!wasHost)
+            {
+                stationCol.Children.Add(Ui.Body("To move this station to another exam or another host: the host sends its active exam to a PC that gives its join code.", 12));
+                stationCol.Children.Add(Ui.Row(6, Ui.Action("Join another event...", () =>
+                {
+                    ctx.JoinRequested = true;
+                    Close();
+                }, false)));
+            }
             var stationBox = Box("How this station reaches the host", stationCol);
 
             // Both roles.
@@ -695,6 +714,93 @@ namespace Smc.App.Admin
                     Say("Settings saved; they apply when this panel closes.");
                 }
             })));
+            return new ScrollViewer { Content = col, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        }
+
+        // ---------------------------------------------------------------- Stations and exams (host; DESIGN.md 11.3-11.5)
+
+        private UIElement StationsTab(StationConfig s)
+        {
+            var col = new StackPanel { Margin = new Thickness(16) };
+
+            // The join code: for a PC that has only the exe.
+            if (ctx.JoinCode != null)
+            {
+                var code = new TextBlock { Text = ctx.JoinCode(), FontSize = 30, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Consolas, Segoe UI"), Margin = new Thickness(0, 4, 0, 4) }; // no fixed name: screen readers (and tests) read the code itself
+                var join = new StackPanel();
+                join.Children.Add(Ui.Body("A PC that has only the app (no event folder) starts it, picks this host and types this code. It is then sent the active exam and runs as a station. Give the code to staff only."));
+                join.Children.Add(code);
+                join.Children.Add(Ui.Row(6, Ui.Action("Make a new code", () =>
+                {
+                    code.Text = ctx.NewJoinCode!();
+                    Say("New join code made. The old one no longer works; PCs that already joined are not affected.");
+                }, false)));
+                col.Children.Add(Box("Join code", join));
+                ((GroupBox)col.Children[0]).Margin = new Thickness(0);
+            }
+
+            // Heartbeats: what every station is doing now.
+            var list = Named(new ListBox { MinHeight = 80, MaxHeight = 220, FontSize = 15 }, "Stations");
+            void ShowStations()
+            {
+                list.Items.Clear();
+                var now = DateTime.UtcNow;
+                var mine = ctx.Package.Config.EventId;
+                foreach (var b in ctx.Host!.Stations)
+                {
+                    var fresh = b.IsFresh(now);
+                    var age = (int)(now - b.SeenUtc).TotalSeconds;
+                    list.Items.Add(new ListBoxItem
+                    {
+                        Content = (fresh ? "● " : "○ ") + b.StationId + "  ·  " + (fresh ? b.Describe() : "NO HEARTBEAT for " + (age < 120 ? age + " s" : age / 60 + " min") + " (was: " + b.Describe() + ")") +
+                                  (b.AppVersion.Length > 0 && b.AppVersion != AppInfo.Version ? "  ·  app " + b.AppVersion + " (this host: " + AppInfo.Version + ")" : "") + "  ·  " + b.Address,
+                        Foreground = fresh ? Ui.Brush("TextBrush") : Ui.Brush("DangerBrush"),
+                    });
+                }
+                if (list.Items.Count == 0)
+                    list.Items.Add(new ListBoxItem { Content = "No station has sent a heartbeat yet. Stations on version 0.5.0 or later send one every 10 seconds.", Foreground = Ui.Brush("MutedBrush"), IsEnabled = false });
+            }
+            ShowStations();
+            var refresh = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            refresh.Tick += (o, e) => ShowStations();
+            refresh.Start();
+            Closed += (o, e) => refresh.Stop();
+            col.Children.Add(Box("Stations now", list));
+
+            // The exams in this host's events folder, and which one runs.
+            var exams = Named(new ListBox { MinHeight = 70, MaxHeight = 200, FontSize = 15 }, "Exams");
+            void ShowExams()
+            {
+                exams.Items.Clear();
+                foreach (var e in ExamCatalog.List(ctx.AppFolder, s.Event))
+                    exams.Items.Add(new ListBoxItem { Content = e.Describe(), Tag = e, FontWeight = e.IsActive ? FontWeights.SemiBold : FontWeights.Normal });
+            }
+            ShowExams();
+            var examCol = new StackPanel();
+            examCol.Children.Add(Ui.Body("Every exam folder under events\\ beside the app. One is active: stations get it when they join, and its results and leaderboard are kept apart from the others'. Prepare or copy more exams into events\\ ahead of time."));
+            exams.Margin = new Thickness(0, 8, 0, 0);
+            examCol.Children.Add(exams);
+            examCol.Children.Add(Ui.Row(10,
+                Ui.Action("Make this the active exam", () =>
+                {
+                    if (!(exams.SelectedItem is ListBoxItem item) || !(item.Tag is ExamEntry exam)) { Say("Choose an exam from the list.", true); return; }
+                    if (exam.IsActive) { Say(exam.Name + " is already the active exam."); return; }
+                    var busy = ctx.Host!.MidAttempt(DateTime.UtcNow);
+                    if (busy.Count > 0)
+                    {
+                        Say("Not now: " + string.Join(", ", busy.Select(b => b.StationId + " (" + b.Describe() + ")")) + ". Switch when nobody is in the middle of an attempt.", true);
+                        return;
+                    }
+                    s.Event = exam.Folder;
+                    s.Save(ctx.AppFolder);
+                    ctx.RestartRequested = true;
+                    Log.Info("Admin: active exam set to " + exam.EventId + " (" + exam.Folder + ")");
+                    Say("Saved. When this panel closes the host restarts with " + exam.Name + (exam.OpensWithoutPassword ? "" : " and asks for that exam's password") +
+                        ". Stations then show that the host changed exam; staff join them to it with the join code.");
+                    ShowExams();
+                }, false),
+                Ui.Action("Refresh", ShowExams, false)));
+            col.Children.Add(Box("Exams", examCol));
             return new ScrollViewer { Content = col, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         }
 

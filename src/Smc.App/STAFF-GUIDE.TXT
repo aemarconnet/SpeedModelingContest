@@ -35,7 +35,18 @@ Check each SOLIDWORKS version you will use, once:
   It takes a few minutes and ends with RESULT: PASSED or FAILED. The report
   is solidworks-check\solidworks-check-report.txt.
 
-Set up once, then copy one folder to every PC:
+The quickest way, from a fresh download on every PC (version 0.5.0):
+
+  A PC with no station.json starts with "Set up this PC" and three choices:
+    Join a contest       a host is running; this PC becomes a station
+    Host a contest       this PC collects results and shows the leaderboard
+    Run on this PC only  one station by itself, no host
+  So: put the exam folder under events on the host PC, start the app there
+  and press "Host a contest". On every other PC start the app, press "Join
+  a contest" and type the host's join code and the event password (see
+  below). Nothing else.
+
+Or set up once, then copy one folder to every PC:
 
   1. On one PC, start the app and open the admin panel (Ctrl+Shift+A,
      then Network and settings). Choose "This PC is: A contest station",
@@ -57,6 +68,37 @@ Set up once, then copy one folder to every PC:
   type the host's address in that station's admin panel, like
   http://192.168.1.50:8765 (the host's Network and settings tab shows it),
   and press "Test the address".
+
+Or give a PC only the app, and let it join the host (version 0.5.0):
+
+  1. Set up the host as above and leave it running.
+  2. Read the join code, like ABCD-2345, from the line under the host's
+     leaderboard. (It is also in the admin panel, Stations and exams, where
+     you can make a new one.) Anyone who can see the host's screen can read
+     it, so joining needs the event password as well.
+  3. Copy the app folder WITHOUT its events folder and station.json to the
+     PC (or unzip a fresh download) and start it. It shows "Set up this
+     PC": press "Join a contest".
+  4. Pick the host in the list, type the join code and the event password,
+     press Join. The host sends the exam; the PC starts as a station and
+     finds the host by itself from then on. It asks for neither again at
+     later starts.
+
+  If the host isn't listed, type its address (shown under the host's
+  leaderboard). Ten wrong tries block that PC for five minutes.
+
+  The host keeps its join code if it is closed or crashes. When it starts
+  again it takes results straight away and asks: keep the code, or make a
+  new one. Either way, PCs that already joined carry on.
+
+Several exams on the host:
+
+  Put each prepared exam folder under the host's events folder. In the
+  admin panel, Stations and exams, choose one and press "Make this the
+  active exam". The host restarts with it (not while someone is mid-
+  attempt). Each exam keeps its own results. Stations then say the host
+  runs another exam: on each, admin panel, Network and settings, "Join
+  another event...", and type the join code.
 
 Or edit station.json beside the app. A station that finds the host:
 
@@ -80,6 +122,34 @@ On each contest PC:
     has used this PC for contest files before.
   - Close your own documents: the station won't touch them, but
     participants would see them.
+  - Close SOLIDWORKS and let the station start it. Then the station can
+    switch add-ins off and offer participants their own settings.
+
+Participants' own SOLIDWORKS settings (version 0.5.0):
+
+  After registering, each person is offered "Your SolidWorks settings":
+    Load my settings file   a .sldreg file from SOLIDWORKS' Copy Settings
+                            Wizard, on a USB stick. SOLIDWORKS restarts
+                            with it: a minute or two.
+    Set up by hand          three minutes in SOLIDWORKS to set shortcuts,
+                            toolbars and options.
+    Continue without        the station's settings.
+  None of it is on their clock. Tell people beforehand to bring a .sldreg
+  file if they want their shortcuts.
+
+  When they finish, the screen says "Getting the station ready" while
+  SOLIDWORKS restarts with this PC's own settings. Wait for the idle
+  screen before the next person sits down. Only settings are taken from
+  a participant's file: no file locations, macros, recent files or add-ins.
+
+  While the station runs, SOLIDWORKS starts with all add-ins off except
+  3Dconnexion (space mouse). The PC's own add-in choices come back when
+  the station is quit with Ctrl+Shift+Q.
+
+  To turn these off for an event, add to its event.json:
+    "personalSettings": false     no offer
+    "settingsSetupSec": 0         file only, no hands-on time
+    "contestAddIns": false        leave add-ins alone
 
 
 2. REHEARSE
@@ -126,6 +196,13 @@ Follow it from a phone or laptop on the venue network:
   host's pages instead. The first time, Windows asks whether to let the app
   on the network: allow it on the venue's network.
 
+Is every station alive? Stations tell the host what they are doing every
+10 seconds. The line under the host's leaderboard shows each one as ready,
+competing or AWAY. The host's admin panel (Stations and exams) and the
+status page show more: who is at the station, which part, the clock, and
+results it hasn't sent yet. AWAY means no word for 35 seconds: check that
+PC and its network cable.
+
 Staff keys, on the station and the host, with the event password:
 
     Ctrl+Shift+A   admin panel (between attempts)
@@ -166,12 +243,13 @@ When something goes wrong:
       time in the admin panel if that seems fair.
 
   "SolidWorks has no part template"
-      Its Default Part template option is blank and no template file was
-      found. In SOLIDWORKS: Tools > Options > System Options > Default
-      Templates > Parts, pick Part.prtdot, then Try again. (If the option is
-      blank but the file is in SOLIDWORKS' template folder, the station uses
-      that file by itself.) A start that fails isn't counted: the person can
-      register again.
+      Rare. On a clean PC (a computer lab image, a new Windows user)
+      SOLIDWORKS' Default Part template option is blank; the station then
+      uses the Part template SOLIDWORKS installed, by itself. This message
+      means it found none anywhere. In SOLIDWORKS, make one new part by
+      hand (File > New > Part, and answer the units question), then Try
+      again. A start that fails isn't counted: the person can register
+      again.
 
   A station's SOLIDWORKS is stuck
       Close it. The Recovery screen appears, and Resume starts it again.

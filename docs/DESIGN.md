@@ -527,6 +527,61 @@ the result is shown.
 - **Rebuild:** `SpeedModelingContest.exe make-video <attemptFolder>`
   rebuilds a video, for example after changing the theme.
 
+### 5.5 A participant's own SolidWorks settings, and add-ins [Built 2026-11-12, version 0.5.0]
+
+Agreed with Alex on 2026-11-12. This is the one place the app changes
+SolidWorks' settings; everything is saved first and put back exactly.
+
+**The offer.** After a participant registers (and accepts the consent
+text) and before the Ready screen, so before any drawing or clock:
+"Your SolidWorks settings", optional. They may
+
+- **load a settings file**: a `.sldreg` saved with SolidWorks' Copy
+  Settings Wizard. SolidWorks restarts with it (a minute or two);
+- **set up by hand** for `settingsSetupSec` (default 180 s; 0 turns it
+  off): SolidWorks opens beside a countdown with an empty part, because
+  Tools > Customize needs a document. The part is closed unsaved when
+  they press "I'm done" or time runs out. If any other file is open
+  then, the attempt doesn't start until they close it;
+- or both (file first), or neither.
+
+None of it is on the clock. `personalSettings: false` in `event.json`
+removes the offer. It is only offered when the station started
+SolidWorks itself: it must restart it, and it never closes a SolidWorks
+someone else opened. What they used is noted on the attempt's record.
+
+**A participant's file is a stranger's file** (`SldRegFile`, unit
+tested). It is parsed by the app and never handed to Windows' registry
+tools. Only values under
+`HKCU\Software\SolidWorks\SOLIDWORKS <year>\<sub-key>` are kept, and
+they are written to this PC's version (a file from an older version
+loads; from a newer one is refused). Left out: file locations
+(`Document Templates`, `ExtReferences`), recent and pinned files,
+macros, security, licences, add-in start-up, search and the add-in
+products' own keys, "delete" lines, and anything outside SolidWorks' key.
+
+**Putting the station's settings back** (`SwSettings`, `data\sw-settings`).
+Before a participant's settings go in, `reg export` saves the station's
+`SOLIDWORKS <year>` key and a marker file is written. SolidWorks reads
+its settings when it starts and writes them when it closes, so the save
+is taken while the station's SolidWorks runs untouched, and the restore
+is: close SolidWorks, delete the key, import the saved file, start
+SolidWorks, reload the keys. It runs when the station next returns to
+the idle screen (after the result, an abort or a cancel), with "Getting
+the station ready" on screen. After a crash the marker makes the next
+start do it; if an attempt was interrupted, that person keeps their
+settings until it ends. At quit it is done once SolidWorks has closed.
+
+**Add-ins.** With `contestAddIns` (default true), before the station
+starts SolidWorks it saves `HKCU\Software\SolidWorks\AddInsStartup` and
+sets every add-in known to SolidWorks (machine list and user list) not
+to load, except any whose title contains "3Dconnexion" (space mouse),
+which is left as it is. The saved state is put back when the station
+quits. If SolidWorks is already running when the station starts,
+neither add-ins nor the offer apply, and the log says so.
+
+Verified 2026-11-12 on the dev PC (SOLIDWORKS 2026): see 16.3.
+
 ---
 
 ## 6. SolidWorks integration
@@ -1026,6 +1081,98 @@ no pages: only a host served them):
   a host: allow it on the venue's network.
 - Verified 2026-11-10 on a local test station on 127.0.0.1: staff line,
   admin panel code, board and status page in a browser.
+
+### 11.3 Joining a host with a join code [Built 2026-11-12, version 0.5.0]
+
+A PC that has only the app (no event folder) joins a running host and is
+sent the exam. Agreed with Alex on 2026-11-12: the secret is a join code
+the host shows, not the admin password.
+
+- **The Join screen** shows when `station.json` is missing or names no
+  event. It lists the hosts that answer the search (11.1: any host
+  answers; with no event yet there is no key to check its proof, so the
+  join code proves the host instead). Staff pick the host, or type its
+  address, and type the join code.
+- **The join code** is 8 letters and digits (the status code's alphabet),
+  shown as `ABCD-2345` in the line under the host's leaderboard (asked by
+  Alex on 2026-11-12, so staff can read it while setting up a PC) and in
+  the host's admin panel, Stations and exams. It is never in the log.
+  Anyone who can see the host's screen can therefore read it, so for a
+  sealed exam it is not enough by itself (next point). "Make a new code"
+  replaces it at once; PCs that already joined are not affected.
+- **The event password** is typed on the Join screen as well, once (asked
+  by Alex on 2026-11-12). The host's hello carries the exam's KDF salt and
+  rounds (public: they are in `event.json`). The joining PC derives the
+  event's keys from the password, and both sides mix a value made from
+  those keys into the proof key. The host sends nothing unless the proof
+  fits, cannot tell a wrong code from a wrong password, and counts both
+  against the throttle. The password never travels. The exam still
+  arrives with its unlock file, so later starts ask for nothing. A plain
+  rehearsal exam has no password and needs only the code.
+- **Protocol** (`JoinProtocol`, two unsigned POSTs under `/api/v1/join/`):
+  `hello` exchanges ephemeral ECDH P-256 public keys and nonces; the host
+  answers with a salt. Both sides derive a code key (PBKDF2-SHA256,
+  120,000 rounds, of the join code) and prove it over the transcript:
+  the PC first (`fetch`), then the host in its answer. The exam folder
+  travels as a zip sealed with keys made from the ECDH secret, so a
+  recording of one joining opens nothing. Ten wrong codes from one
+  address block it for five minutes. A session lives two minutes and is
+  used once.
+- **What the PC gets:** the active exam's folder, written to
+  `events\<event id>\`, including `event.unlock`, so it opens without
+  the password (staff actions still ask for it). An earlier copy is
+  renamed `<id>.replaced-<time>`, never deleted. `station.json` becomes
+  a station in `server` mode with a blank host address (it finds the
+  host), or the typed address if staff typed one. Later starts go
+  straight to the contest.
+- **The code survives a crash:** it is kept in `data\host-join.json`.
+  A host that starts and finds it takes results at once with the old
+  code, and asks staff: keep the code, or make a new one. A restart the
+  app does itself (settings, another exam) keeps it without asking.
+- **Limit:** someone who records a joining, or poses as a host, could
+  work an 8-character code out offline with months of GPU time. Make a
+  new code if it may have leaked.
+
+### 11.4 Heartbeat [Built 2026-11-12, version 0.5.0]
+
+Every 10 s a station in server mode sends `POST /api/v1/heartbeat`
+(signed like every station request): its state (idle, registering,
+brainstorm, modeling, grading, paused), the participant's name, the part
+and clock, how many results it still holds, and its app version. No
+contact details. The host keeps the newest per station in memory.
+
+- The host's status line shows each station as ready, competing or AWAY
+  (no heartbeat for 35 s). The admin panel's Stations and exams tab and
+  the browser status page show what each is doing.
+- The host answers with its app version: a station on another version
+  says so in its staff line.
+- A host older than 0.5.0 answers 404; the station ignores it. A station
+  older than 0.5.0 sends none and shows by "last heard" as before.
+
+### 11.5 Several exams on a host [Built 2026-11-12, version 0.5.0]
+
+Every folder under the host's `events\` that holds a valid event is an
+exam (`ExamCatalog`). One is active: `station.json` `Event`. Everyone in
+a competition takes the same exam; the others are ready for later (for
+example past years' exams, preloaded).
+
+- Admin panel, Stations and exams, "Make this the active exam": saves
+  `station.json` and restarts the host. Refused while any station's
+  heartbeat says it is mid-attempt.
+- Each exam keeps its own results under `data\<event id>\`, so boards
+  never mix. The join code is the host's and stays the same.
+- An exam without an unlock file asks for its own password when the host
+  restarts with it.
+- Stations still hold the previous exam and can't sign for the new one.
+  Their staff line says the host now runs another exam; staff open the
+  admin panel, Network and settings, "Join another event...", and type
+  the join code. The station restarts on the new exam. Nothing changes
+  on a station until staff do this.
+
+Verified 2026-11-12 on one PC, everything on 127.0.0.1 (a host and a PC
+with only the app): wrong code refused, join, heartbeat, exam switch,
+join again, host killed and restarted with the code kept. Not yet run
+between two real PCs.
 
 ---
 
@@ -1570,7 +1717,7 @@ sealed at rest (sections 8, 13, 15; decisions agreed 2026-11-05).
 - Unit tests: 156 pass. The 13 new ones cover decisions and their replay on a
   newer revision, duplicate override, purge, CSV, freeze, sealing at rest, and
   clock restore.
-- End to end on this PC, with test copies in `dist\m5` (host, S1, S2):
+- End to end on this PC, with test copies in `dist\test\m5` (host, S1, S2):
 
 | Scenario | Result |
 |---|---|

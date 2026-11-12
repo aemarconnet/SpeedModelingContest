@@ -94,11 +94,13 @@ namespace Smc.App.Station
             }
             SetUpWeb();
             SetUpHostSearch();
+            SetUpHeartbeat();
         }
 
         private void TearDownDelivery()
         {
             TearDownWeb();
+            beatTimer.Stop();
             boardRefresh.Stop();
             delivery?.Dispose();
             delivery = null;
@@ -166,7 +168,7 @@ namespace Smc.App.Station
             pendingAttemptId = attemptId;
             reservedHash = reservation == Reservation.Reserved ? hash : null;
             pending = new Entrant { Name = name, Contact = contact, ContactKey = key, Company = company, Consent = consent };
-            ShowReady(name);
+            AfterRegistration(name);
             return null;
         }
 
@@ -339,6 +341,7 @@ namespace Smc.App.Station
                 return;
             }
             if (ctx.SettingsChanged) SetUpDelivery();
+            if (ctx.JoinRequested) { ShowJoin(); return; }
             if (ctx.SyncUsbRequested) _ = SyncUsbAsync();
             else ShowIdle();
         }
@@ -365,6 +368,7 @@ namespace Smc.App.Station
             if (remoteUnreachable)
                 parts.Add(hostClient != null ? "Host unreachable: this board may be out of date" : "Shared folder unreachable: this board may be out of date");
             if (HostSearchNote() is string searchNote) parts.Add(searchNote);
+            if (hostVersionNote.Length > 0) parts.Add(hostVersionNote);
             if (webProblem.Length > 0) parts.Add(webProblem);
             else if (WebBoardUrl() is string board) parts.Add("Live board on your phone: " + board);
             window.SetStaffStatus(parts.Count == 0 ? null : string.Join("   ·   ", parts));

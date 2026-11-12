@@ -96,7 +96,7 @@
     document.getElementById('tiles').replaceChildren(tf);
 
     fill('stations-table', 'stations-empty', 'stations', d.stations, function (s) {
-      return cells([{ cls: 'strong', text: s.id }, { cls: s.ago > 120 ? 'stale' : '', text: ago(s.ago) }, { cls: 'num', text: s.results }]);
+      return cells([{ cls: 'strong', text: s.id }, { cls: s.now === 'no heartbeat' ? 'stale' : 'muted', text: s.now || '' }, { cls: s.ago > 120 ? 'stale' : '', text: ago(s.ago) }, { cls: 'num', text: s.results }]);
     });
 
     var review = d.review || [];

@@ -56,6 +56,7 @@ namespace Smc.App.Station
                 var hosts = await HostDiscovery.SearchAsync(package.NetworkKey, port, HostSearchWait, DeliverySettings.SearchAddress, quiet: hostSearches++ > 0);
                 if (!DeliverySettings.FindsHost) return; // settings changed meanwhile
                 var mine = hosts.Where(h => h.SameEvent).ToList();
+                otherExamHost = mine.Count == 0 ? hosts.FirstOrDefault() : null;
                 if (mine.Count == 0)
                 {
                     if (hosts.Count > 0) Log.Warn("Host search: " + hosts.Count + " host(s) answered, none for this event (" + string.Join(", ", hosts.Select(h => h.EventName + " at " + h.Url)) + ")");
@@ -84,6 +85,9 @@ namespace Smc.App.Station
         private string? HostSearchNote()
         {
             if (!DeliverySettings.FindsHost) return null;
+            // The host changed exam: this station keeps its own until staff join it to the new one.
+            if (otherExamHost != null)
+                return "The host (" + otherExamHost.PcName + ") now runs \"" + otherExamHost.EventName + "\", not this station's exam. Staff: Ctrl+Shift+A, Network and settings, Join another event";
             if (foundHostUrl == null) return "Looking for the host on the network...";
             return remoteUnreachable ? null : "Host: " + foundHostPc + " (" + foundHostUrl + ")";
         }

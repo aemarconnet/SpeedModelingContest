@@ -118,6 +118,33 @@ namespace Smc.Core.Delivery
             }
         }
 
+        private readonly Dictionary<string, StationBeat> beats = new Dictionary<string, StationBeat>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>A station's heartbeat (DESIGN.md 11.4): kept in memory, the newest per station.</summary>
+        public void Beat(StationBeat beat, DateTime nowUtc, string address)
+        {
+            if (string.IsNullOrWhiteSpace(beat.StationId)) return;
+            beat.SeenUtc = nowUtc;
+            beat.Address = address;
+            bool first;
+            lock (gate)
+            {
+                first = !beats.ContainsKey(beat.StationId);
+                beats[beat.StationId] = beat;
+            }
+            if (first) Log.Info("Host: station " + beat.StationId + " (" + address + ", app " + beat.AppVersion + ") is in touch: " + beat.Describe());
+            Seen(beat.StationId, nowUtc);
+        }
+
+        /// <summary>Every station that has sent a heartbeat since this host started, by ID.</summary>
+        public List<StationBeat> Stations
+        {
+            get { lock (gate) return beats.Values.OrderBy(b => b.StationId, StringComparer.OrdinalIgnoreCase).ToList(); }
+        }
+
+        /// <summary>Stations in the middle of an attempt right now, going by their heartbeats.</summary>
+        public List<StationBeat> MidAttempt(DateTime nowUtc) => Stations.Where(b => b.MidAttempt && b.IsFresh(nowUtc)).ToList();
+
         /// <summary>Takes in one delivered package. Never throws for a bad package: that is <see cref="IngestResult.Rejected"/>.</summary>
         public IngestOutcome Ingest(string attemptId, byte[] package, string source)
         {

@@ -28,6 +28,9 @@ namespace Smc.Core.Delivery
         /// <summary>The browser pages: the public leaderboard and the staff status page (DESIGN.md 11.2).</summary>
         public WebPortal Portal { get; }
 
+        /// <summary>Set while the host lets PCs join with its join code (DESIGN.md 11.3). Can be swapped for a new code.</summary>
+        public JoinService? Join { get; set; }
+
         /// <summary>Raised after a result was taken in (new or updated), for the host screen.</summary>
         public event Action<IngestOutcome>? Ingested;
 
@@ -40,6 +43,9 @@ namespace Smc.Core.Delivery
             // Browser pages: read-only, outside the stations' signed API.
             if (Portal.Handle(r) is HttpResponseData page) return page;
 
+            // A PC joining with the join code has no event yet, so it can't sign (DESIGN.md 11.3).
+            if (Join?.Handle(r) is HttpResponseData joined) return joined;
+
             if (!RequestSignature.Verify(key, r.Method, r.Path, r.Body, r.Header(RequestSignature.Header)))
             {
                 Log.Warn("Host: refused " + r.Method + " " + path + " from " + r.Remote + " (station " + r.Header(RequestSignature.StationHeader) + "): bad signature (another event, or not unlocked)");
@@ -47,6 +53,15 @@ namespace Smc.Core.Delivery
             }
             var station = r.Header(RequestSignature.StationHeader) ?? "";
             store.Seen(station, DateTime.UtcNow);
+
+            if (r.Method == "POST" && path == Prefix + "heartbeat")
+            {
+                var beat = JsonConvert.DeserializeObject<StationBeat>(Encoding.UTF8.GetString(r.Body));
+                if (beat == null) return HttpResponseData.Json(400, new { error = "no heartbeat" });
+                beat.StationId = station; // the signed header, not the body
+                store.Beat(beat, DateTime.UtcNow, r.Remote);
+                return HttpResponseData.Json(200, new BeatAnswer { EventId = ev.Config.EventId, AppVersion = AppInfo.Version, Utc = DateTime.UtcNow });
+            }
 
             if (r.Method == "POST" && path == Prefix + "registrations")
             {

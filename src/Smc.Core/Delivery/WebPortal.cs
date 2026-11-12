@@ -165,6 +165,7 @@ namespace Smc.Core.Delivery
                 notes = a.Stages.SelectMany(s => s.IntegrityHard.Concat(s.Notes)).Concat(a.AdminNotes)
                             .Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Take(6).Select(n => Clip(n, 300)),
             };
+            var beats = store.Stations.ToDictionary(x => x.StationId, StringComparer.OrdinalIgnoreCase);
             var body = new
             {
                 eventName = ev.Config.Name,
@@ -182,7 +183,7 @@ namespace Smc.Core.Delivery
                     aborted = Count(AttemptStatus.Aborted),
                 },
                 stations = store.StationsSeen.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
-                    .Select(p => new { id = p.Key, ago = Ago(now, p.Value), results = all.Count(a => string.Equals(a.StationId, p.Key, StringComparison.OrdinalIgnoreCase) && a.Status != AttemptStatus.InProgress) }),
+                    .Select(p => new { id = p.Key, ago = Ago(now, p.Value), now = beats.TryGetValue(p.Key, out var b) ? (b.IsFresh(now) ? b.Describe() : "no heartbeat") : "", results =all.Count(a => string.Equals(a.StationId, p.Key, StringComparison.OrdinalIgnoreCase) && a.Status != AttemptStatus.InProgress) }),
                 review = all.Where(a => a.Status == AttemptStatus.NeedsReview || a.Status == AttemptStatus.DQIntegrity)
                     .OrderBy(a => a.FinishedUtc ?? a.StartedUtc).Select(Brief),
                 reservations = store.OpenReservations().OrderBy(x => x.ReservedUtc)

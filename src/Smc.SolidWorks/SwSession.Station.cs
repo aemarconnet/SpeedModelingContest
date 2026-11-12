@@ -194,15 +194,46 @@ namespace Smc.SolidWorks
             if (!string.IsNullOrWhiteSpace(templatePath))
                 return File.Exists(templatePath) ? templatePath! : throw new GradingException("The event's part template is missing on this PC: " + templatePath);
             var app = RequireSupported(Connect(allowLaunch: true)).App;
+            // Logged on every PC, so a rehearsal shows what a clean image would fall back to.
+            Log.Info("Part template SolidWorks installed on this PC: " + (PartTemplates.FindInstalled(app) ?? "none found"));
             var template = PartTemplates.Require(app);
-            if (!PartTemplates.IsDefault(app, template)) Log.Warn("SolidWorks' Default Part template is blank or missing; attempts will start from " + template);
+            if (!PartTemplates.IsDefault(app, template)) Log.Info("SolidWorks' Default Part template is blank (usual on a clean image): attempts start from " + template);
             return template;
         });
+
+        private ModelDoc2? scratchDoc;
+
+        /// <summary>
+        /// An empty part for a participant's hands-on settings time (DESIGN.md 5.5): SolidWorks'
+        /// Customize dialog needs a document open. Never saved.
+        /// </summary>
+        public Task OpenScratchPartAsync() => worker.Run(() =>
+        {
+            var app = RequireSupported(Connect(allowLaunch: true)).App;
+            CloseScratch(app);
+            var template = PartTemplates.Require(app);
+            scratchDoc = app.NewDocument(template, 0, 0, 0) as ModelDoc2 ?? throw new GradingException("SolidWorks couldn't create a new part from " + template + ".");
+        });
+
+        /// <summary>Closes the settings-time part without saving. Fine if there is none.</summary>
+        public Task CloseScratchPartAsync() => worker.Run(() =>
+        {
+            if (connection != null) CloseScratch(connection.App);
+            scratchDoc = null;
+        });
+
+        private void CloseScratch(ISldWorks app)
+        {
+            if (scratchDoc == null) return;
+            try { app.CloseDoc(scratchDoc.GetTitle()); } catch (Exception) { }
+            scratchDoc = null;
+        }
 
         /// <summary>SolidWorks is gone: forgets the dead connection, its documents and key bodies.</summary>
         public Task ForgetSolidWorksAsync() => worker.Run(() =>
         {
             attemptDoc = null;
+            scratchDoc = null;
             keys.Clear();
             if (connection != null)
             {

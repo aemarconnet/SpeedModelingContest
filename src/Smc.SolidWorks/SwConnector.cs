@@ -56,13 +56,24 @@ namespace Smc.SolidWorks
 
                 var type = Type.GetTypeFromProgID(ProgId, false)
                     ?? throw new SwConnectException("SolidWorks is not installed on this PC (no SldWorks.Application registration).");
-                try
+                // A cold start can outlast Windows' two-minute wait for a COM server ("Server
+                // execution failed", seen twice on 2026-11-12 on the first start after a reboot);
+                // the next try finds SolidWorks' files already in memory and gets through.
+                const int ServerExecFailure = unchecked((int)0x80080005);
+                for (var attempt = 1; app == null; attempt++)
                 {
-                    app = (ISldWorks)Activator.CreateInstance(type);
-                }
-                catch (COMException ex)
-                {
-                    throw new SwConnectException("SolidWorks could not be started: " + ex.Message, ex);
+                    try
+                    {
+                        app = (ISldWorks)Activator.CreateInstance(type);
+                    }
+                    catch (COMException ex) when (ex.ErrorCode == ServerExecFailure && attempt < 3)
+                    {
+                        Smc.Core.Log.Warn("SolidWorks didn't answer within Windows' start-up wait (try " + attempt + " of 3): trying again");
+                    }
+                    catch (COMException ex)
+                    {
+                        throw new SwConnectException("SolidWorks could not be started: " + ex.Message, ex);
+                    }
                 }
                 launched = true;
                 app.Visible = true;

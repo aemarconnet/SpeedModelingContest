@@ -111,6 +111,26 @@ namespace Smc.Core.Delivery
             }
         }
 
+        /// <summary>
+        /// Sends this station's heartbeat (DESIGN.md 11.4). Null when the host didn't answer, or is
+        /// an older version without heartbeats; neither is an error.
+        /// </summary>
+        public async Task<BeatAnswer?> BeatAsync(StationBeat beat)
+        {
+            try
+            {
+                using (var response = await SendAsync(HttpMethod.Post, "heartbeat", Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(beat)), "application/json", QuickTimeout).ConfigureAwait(false))
+                {
+                    if (response.StatusCode != HttpStatusCode.OK) return null;
+                    return JsonConvert.DeserializeObject<BeatAnswer>(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                }
+            }
+            catch (Exception ex) when (IsNetwork(ex) || ex is JsonException)
+            {
+                return null;
+            }
+        }
+
         /// <summary>The host's event ID, to check a station is talking to the right host. Throws if unreachable.</summary>
         public async Task<string> HealthEventIdAsync()
         {

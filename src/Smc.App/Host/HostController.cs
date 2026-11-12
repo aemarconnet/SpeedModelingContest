@@ -41,6 +41,9 @@ namespace Smc.App.Host
         private EventPackage? package;
         private HostStore? store;
         private HostServer? server;
+        private HostApi? api;
+        private bool askKeepJoinCode;
+        private UIElement? joinPrompt;
         private HostBeacon? beacon;               // answers stations' "Search the network"
         private WebPortal? portal;                // the browser pages: live board and staff status
         private Inbox? inbox;
@@ -106,6 +109,7 @@ namespace Smc.App.Host
             statusTick.Start();
             scrollTick.Start();
             if (inbox != null) inboxPoll.Start();
+            if (askKeepJoinCode) AskKeepJoinCode();
         }
 
         private void ShowUnlock()
@@ -136,8 +140,9 @@ namespace Smc.App.Host
         {
             var p = package!;
             store = new HostStore(new AttemptStore(Path.Combine(AppFolder, "data", p.Config.EventId)), p);
-            var api = new HostApi(p, store);
+            api = new HostApi(p, store);
             portal = api.Portal;
+            SetUpJoin(p);
             api.Ingested += o => window.Dispatcher.BeginInvoke(new Action(() => OnIngested(o)));
             var port = station.Host.HttpPort;
             try
@@ -175,11 +180,66 @@ namespace Smc.App.Host
             }
         }
 
+        // ---------------------------------------------------------------- the join code (DESIGN.md 11.3)
+
+        private static string DataFolder => Path.Combine(AppFolder, "data");
+
+        // A PC with only the exe joins with this code and is sent the active exam. The code is kept
+        // on disk, so a host that crashed comes back with the code staff already have; staff are
+        // then asked whether to keep it (agreed 2026-11-12). Results flow either way.
+        private void SetUpJoin(EventPackage p)
+        {
+            var saved = JoinCodeFile.Load(DataFolder);
+            askKeepJoinCode = saved != null && !saved.KeepOnce;
+            var file = saved ?? new JoinCodeFile { Code = JoinCodeFile.NewCode() };
+            file.KeepOnce = false;
+            UseJoinCode(p, file);
+            Log.Info("Host: PCs can join with the join code (" + (saved != null ? "kept from the last run" : "new") + "); it is shown under the leaderboard and in the admin panel");
+        }
+
+        private void UseJoinCode(EventPackage p, JoinCodeFile file)
+        {
+            try { file.Save(DataFolder); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Warn("Couldn't save the join code: " + ex.Message); }
+            var service = new JoinService(p, file.Code);
+            service.JoinedBy += who => Log.Info("Host: the exam was sent to a joining PC at " + who);
+            api!.Join = service;
+        }
+
+        private string NewJoinCode()
+        {
+            UseJoinCode(package!, new JoinCodeFile { Code = JoinCodeFile.NewCode() });
+            Log.Info("Host: new join code made; the old one no longer works");
+            return api!.Join!.CodeShown;
+        }
+
+        /// <summary>The app is about to restart itself: the next start keeps the code without asking.</summary>
+        private void KeepJoinCodeOnce()
+        {
+            var code = api?.Join?.Code;
+            if (code == null) return;
+            try { new JoinCodeFile { Code = code, KeepOnce = true }.Save(DataFolder); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Warn("Couldn't save the join code: " + ex.Message); }
+        }
+
+        private void AskKeepJoinCode()
+        {
+            askKeepJoinCode = false;
+            joinPrompt = Screens.Message("This host was running before",
+                "It still has its join code from last time, and it is already taking results again. " +
+                "Keep the code if staff may still need it to add PCs. Make a new one if it may have leaked. " +
+                "PCs that already joined keep working either way, and nobody's attempt is interrupted.",
+                ("Keep the join code", () => { joinPrompt = null; Log.Info("Host: join code kept"); ShowBoard(); }, true),
+                ("Make a new code", () => { joinPrompt = null; NewJoinCode(); ShowBoard(); }, false));
+            window.Show(joinPrompt);
+        }
+
         // ---------------------------------------------------------------- taking results in
 
         private void OnIngested(IngestOutcome o)
         {
             lastResultUtc = DateTime.UtcNow;
+            if (joinPrompt != null && ReferenceEquals(window.Current, joinPrompt)) return; // the board is drawn when staff answer
             var a = o.Attempt;
             if (o.Result == IngestResult.New && a != null && Leaderboard.IsRanked(a) && !IsFrozen)
             {
@@ -361,12 +421,18 @@ namespace Smc.App.Host
             {
                 parts.Add("Live board on your phone: http://" + shown + ":" + server.Port + "/");
                 parts.Add("Stations send to http://" + shown + ":" + server.Port);
+                // On the board so staff setting up a PC can read it from the host's screen (asked 2026-11-12).
+                if (api?.Join != null) parts.Add("Join code: " + api.Join.CodeShown);
             }
             if (serverProblem.Length > 0) parts.Add(serverProblem);
             if (searchProblem.Length > 0) parts.Add(searchProblem);
             if (inbox != null) parts.Add("watching " + inbox.Folder);
             parts.Add("USB: Ctrl+Shift+U");
-            var seen = store.StationsSeen.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => p.Key + " " + Ago(p.Value)).ToList();
+            var now = DateTime.UtcNow;
+            var beats = store.Stations.ToDictionary(b => b.StationId, StringComparer.OrdinalIgnoreCase);
+            // A station with a heartbeat shows as on or away; older stations by when they were last heard.
+            var seen = store.StationsSeen.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(p => p.Key + " " + (beats.TryGetValue(p.Key, out var b) ? (b.IsFresh(now) ? (b.MidAttempt ? "competing" : "ready") : "AWAY, last heard " + Ago(b.SeenUtc)) : Ago(p.Value))).ToList();
             parts.Add(seen.Count == 0 ? "no station heard from yet" : "stations: " + string.Join(", ", seen));
             if (lastResultUtc != null) parts.Add("last result " + Ago(lastResultUtc.Value));
             statusText.Text = string.Join("   ·   ", parts);
@@ -425,6 +491,8 @@ namespace Smc.App.Host
                 ViewCode = server != null ? portal?.ViewCodeShown : null,
                 WebPort = server?.Port ?? 0,
                 AppFolder = AppFolder,
+                JoinCode = server != null && api?.Join != null ? () => api.Join!.CodeShown : (Func<string>?)null,
+                NewJoinCode = NewJoinCode,
                 FreezeChanged = frozen =>
                 {
                     // Stations reading a shared folder follow its flag; server stations ask this host.
@@ -444,6 +512,7 @@ namespace Smc.App.Host
             {
                 Log.Info("Admin: host settings changed; closing to start again");
                 Program.RestartWhenClosed = true;
+                KeepJoinCodeOnce();
                 shuttingDown = true; // staff gave the password to open the panel
                 window.Close();
                 return;

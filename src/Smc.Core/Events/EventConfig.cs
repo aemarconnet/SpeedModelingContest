@@ -66,6 +66,22 @@ namespace Smc.Core.Events
         /// </summary>
         public bool RecordProcess { get; set; } = true;
 
+        /// <summary>
+        /// After registering, a participant may load their own SolidWorks settings (a Copy
+        /// Settings Wizard file) or set SolidWorks up by hand for <see cref="SettingsSetupSec"/>;
+        /// the station puts its own settings back before the next person (DESIGN.md 5.5).
+        /// </summary>
+        public bool PersonalSettings { get; set; } = true;
+
+        /// <summary>Hands-on settings time in seconds; 0 offers only the file. Not counted in the time.</summary>
+        public int SettingsSetupSec { get; set; } = 180;
+
+        /// <summary>
+        /// While the station runs, SolidWorks starts with every add-in off except 3Dconnexion's
+        /// (space mouse); the PC's own choice is put back when the station closes.
+        /// </summary>
+        public bool ContestAddIns { get; set; } = true;
+
         public TierThresholds Tiers { get; set; } = new TierThresholds();
 
         /// <summary>Optional part template, relative to the event folder; empty = SolidWorks default.</summary>
