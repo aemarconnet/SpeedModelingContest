@@ -24,6 +24,8 @@ See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
 [docs/DESIGN.md](docs/DESIGN.md); section 16.3 lists the milestones and what
 M6 still needs.
 
+**New here?** Start with [Getting started](docs/GETTING-STARTED.md), a walk-through with screenshots.
+
 **Running an event?** Read [STAFF-GUIDE.TXT](src/Smc.App/STAFF-GUIDE.TXT),
 which ships beside the app: preparing the event, a rehearsal checklist, what
 to do when something goes wrong, and the awards.

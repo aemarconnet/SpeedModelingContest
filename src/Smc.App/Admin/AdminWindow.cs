@@ -728,7 +728,7 @@ namespace Smc.App.Admin
             {
                 var code = new TextBlock { Text = ctx.JoinCode(), FontSize = 30, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Consolas, Segoe UI"), Margin = new Thickness(0, 4, 0, 4) }; // no fixed name: screen readers (and tests) read the code itself
                 var join = new StackPanel();
-                join.Children.Add(Ui.Body("A PC that has only the app (no event folder) starts it, picks this host and types this code. It is then sent the active exam and runs as a station. Give the code to staff only."));
+                join.Children.Add(Ui.Body("A PC that has only the app (no event folder) starts it, picks this host and types this code and the event password. It is then sent the active exam and runs as a station. The code is also shown under the leaderboard; the password keeps the exam safe."));
                 join.Children.Add(code);
                 join.Children.Add(Ui.Row(6, Ui.Action("Make a new code", () =>
                 {
