@@ -151,9 +151,17 @@ namespace Smc.App.Prepare
                 station.Save(AppFolder);
                 progress("This station now runs '" + s.Name + "' (station.json updated).");
             }
-            progress("Done. Copy the folder " + folder + " to every station's events folder.");
+            progress("Done. " + NextStep(r.UseOnThisStation));
             return folder;
         }
+
+        /// <summary>What to do with a freshly prepared exam. Stations get it from the host when they join; copying the folder is only for PCs with no host.</summary>
+        public static string NextStep(bool stationHere) =>
+            (stationHere
+                ? "This PC runs it as a contest station when this window closes."
+                : "Next: close this window and choose Host a contest (or Run on this PC only).") +
+            " Other contest PCs need only the app: they get the exam with Join a contest, the host's join code and this password." +
+            " Without a host, copy the exam folder into events\\ beside the app on each PC.";
 
         public static KeyMetrics Metrics(PartMeasure m) => new KeyMetrics
         {

@@ -18,14 +18,16 @@ namespace Smc.Core.Delivery
     //
     //   1. POST /api/v1/join/hello  {clientPub, clientNonce}
     //        -> {session, hostPub, hostNonce, salt, iterations, eventId, eventName}
-    //   2. POST /api/v1/join/fetch  {session, proof}      proof = HMAC(K, "client" | transcript)
-    //        -> {proof, package}                          proof = HMAC(K, "host" | transcript)
+    //   2. POST /api/v1/join/fetch  {session, proof}      proof = HMAC(S, "client" | transcript)
+    //        -> {proof, package}                          proof = HMAC(S, "host" | transcript)
     //
-    // K = PBKDF2(join code, salt). The two public keys are an ephemeral ECDH P-256 exchange; the
-    // package is the exam folder as a zip, sealed with keys from the shared secret and bound to the
-    // transcript. So the code never travels, a listener can't read the exam (and can't later, even
-    // with the code), and each side knows the other holds the code. Wrong proofs are throttled per
-    // address. Plain HTTP is enough: nothing here depends on the channel being private.
+    // K = PBKDF2(join code, salt). The two public keys are an ephemeral ECDH P-256 exchange, and
+    // S = HMAC(K, ECDH secret) is new for every exchange. The package is the exam folder as a
+    // zip, sealed with keys from the shared secret and bound to the transcript. So the code never
+    // travels, a listener can't read the exam (and can't later, even with the code), and each side
+    // knows the other holds the code. Because the proofs need the ECDH secret, someone who only
+    // listens (plain HTTP on a venue network) can't test guesses against what they recorded
+    // (review 2026-12-10: with K alone as the key they could). Wrong proofs are throttled per address.
     //
     // A sealed exam also needs the event password (asked by Alex 2026-11-12: the join code is on
     // the host's leaderboard for all to see). The host's hello gives the exam's KDF salt and rounds
@@ -33,8 +35,13 @@ namespace Smc.Core.Delivery
     // proof key, so the host sends nothing to a PC without the password, and the password never
     // travels. The exam still arrives with its unlock file: the password is typed once, on joining.
     //
-    // Limits, accepted for a venue network: the code is 40 bits, so someone who records a joining
-    // (or poses as the host) could grind the code offline in GPU-months; it changes with the host.
+    // Limits, accepted for a venue network (closing them takes a PAKE such as SPAKE2, not built):
+    // a PC that poses as the host, and is picked on the Join screen, gets one proof made with an
+    // ECDH secret it knows. With the join code (public for a sealed exam) it can then test guesses
+    // of the event password offline, each costing the exam's key-derivation rounds; a joining PC
+    // refuses a host that asks for fewer than MinPasswordIterations. So: a long event password,
+    // and staff pick the host by its PC name. For a plain exam the same PC could grind the 40-bit
+    // code in GPU-months; the code changes with the host.
 
     public static class JoinProtocol
     {
@@ -43,14 +50,25 @@ namespace Smc.Core.Delivery
         public const int Iterations = 120_000;
         public const long MaxPackageBytes = 150L * 1024 * 1024;
 
+        /// <summary>Both sides must speak the same one: 3 since the proofs are bound to the ECDH secret (after version 0.5.0).</summary>
+        public const int Version = 3;
+
+        /// <summary>
+        /// The fewest key-derivation rounds a joining PC accepts for the event password: what
+        /// every prepared exam has had. A false host can't ask for a cheaper one to guess against.
+        /// </summary>
+        public const int MinPasswordIterations = 200_000;
+
         public sealed class Hello
         {
+            public int Protocol { get; set; }
             public string ClientPub { get; set; } = "";
             public string ClientNonce { get; set; } = "";
         }
 
         public sealed class HelloAnswer
         {
+            public int Protocol { get; set; }
             public string Session { get; set; } = "";
             public string HostPub { get; set; } = "";
             public string HostNonce { get; set; } = "";
@@ -95,7 +113,7 @@ namespace Smc.Core.Delivery
         }
 
         internal static byte[] Transcript(string clientPub, string clientNonce, HelloAnswer a) =>
-            Encoding.UTF8.GetBytes(string.Join("\n", "smc join v2", clientPub, clientNonce, a.HostPub, a.HostNonce, a.Salt,
+            Encoding.UTF8.GetBytes(string.Join("\n", "smc join v3", clientPub, clientNonce, a.HostPub, a.HostNonce, a.Salt,
                 a.Iterations.ToString(System.Globalization.CultureInfo.InvariantCulture), a.EventId, a.Session,
                 a.NeedsPassword ? "password" : "open", a.PasswordSalt, a.PasswordIterations.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
@@ -107,9 +125,20 @@ namespace Smc.Core.Delivery
                 return h.ComputeHash(Encoding.ASCII.GetBytes("smc join proof v2\n").Concat(passwordSecret).ToArray());
         }
 
-        internal static string Proof(byte[] codeKey, string who, byte[] transcript)
+        /// <summary>
+        /// The key for one exchange's two proofs: the proof key mixed with that exchange's ECDH
+        /// secret, which a listener doesn't have. Without it a recorded proof would let anyone
+        /// test guesses of the code and the password at home.
+        /// </summary>
+        internal static byte[] SessionKey(byte[] proofKey, byte[] shared)
         {
-            using (var h = new HMACSHA256(codeKey))
+            using (var h = new HMACSHA256(proofKey))
+                return h.ComputeHash(Encoding.ASCII.GetBytes("smc join session v3\n").Concat(shared).ToArray());
+        }
+
+        internal static string Proof(byte[] sessionKey, string who, byte[] transcript)
+        {
+            using (var h = new HMACSHA256(sessionKey))
                 return Convert.ToBase64String(h.ComputeHash(Encoding.UTF8.GetBytes(who + "\n").Concat(transcript).ToArray()));
         }
 
@@ -301,6 +330,8 @@ namespace Smc.Core.Delivery
             var hello = JsonConvert.DeserializeObject<JoinProtocol.Hello>(Encoding.UTF8.GetString(r.Body));
             if (hello == null || hello.ClientPub.Length == 0 || hello.ClientNonce.Length < 16 || hello.ClientNonce.Length > 64)
                 return HttpResponseData.Json(400, new { error = "not a join request" });
+            if (hello.Protocol != JoinProtocol.Version)
+                return HttpResponseData.Json(400, new { error = "That PC and this host run different app versions (the host has " + AppInfo.Version + "): use the same version on every PC." });
             var now = utcNow();
             lock (gate)
             {
@@ -310,6 +341,7 @@ namespace Smc.Core.Delivery
                 var key = JoinProtocol.NewKey();
                 var answer = new JoinProtocol.HelloAnswer
                 {
+                    Protocol = JoinProtocol.Version,
                     Session = Convert.ToBase64String(Seal.Random(16)),
                     HostPub = JoinProtocol.Pub(key),
                     HostNonce = Convert.ToBase64String(Seal.Random(16)),
@@ -339,28 +371,31 @@ namespace Smc.Core.Delivery
                 if (!sessions.TryGetValue(fetch.Session, out s!) || now - s.Made > SessionLife)
                     return HttpResponseData.Json(410, new { error = "That took too long: try joining again." });
                 sessions.Remove(fetch.Session); // one try per hello, right or wrong
-                var transcript = JoinProtocol.Transcript(s.Hello.ClientPub, s.Hello.ClientNonce, s.Answer);
-                if (!JoinProtocol.Same(fetch.Proof, JoinProtocol.Proof(proofKey, "client", transcript)))
-                {
-                    s.Key.Dispose();
-                    var who = Who(r.Remote);
-                    if (!failures.TryGetValue(who, out var list)) failures[who] = list = new List<DateTime>();
-                    list.Add(now);
-                    Log.Warn("Join: wrong join code or event password from " + who);
-                    return HttpResponseData.Json(401, new { error = ev.IsSealed ? "The join code or the event password isn't right. The join code is under the host's leaderboard." : "That isn't the join code the host shows." });
-                }
             }
             try
             {
                 var transcript = JoinProtocol.Transcript(s.Hello.ClientPub, s.Hello.ClientNonce, s.Answer);
-                var keys = JoinProtocol.PackageKeys(JoinProtocol.Shared(s.Key, s.Hello.ClientPub), transcript);
+                var shared = JoinProtocol.Shared(s.Key, s.Hello.ClientPub);
+                var sessionKey = JoinProtocol.SessionKey(proofKey, shared);
+                if (!JoinProtocol.Same(fetch.Proof, JoinProtocol.Proof(sessionKey, "client", transcript)))
+                {
+                    var who = Who(r.Remote);
+                    lock (gate)
+                    {
+                        if (!failures.TryGetValue(who, out var list)) failures[who] = list = new List<DateTime>();
+                        list.Add(now);
+                    }
+                    Log.Warn("Join: wrong join code or event password from " + who);
+                    return HttpResponseData.Json(401, new { error = ev.IsSealed ? "The join code or the event password isn't right. The join code is under the host's leaderboard." : "That isn't the join code the host shows." });
+                }
+                var keys = JoinProtocol.PackageKeys(shared, transcript);
                 var sealedPackage = Seal.Close(keys, JoinProtocol.Label(ev.Config.EventId), JoinProtocol.PackEvent(ev));
                 lock (gate) Joined++;
                 Log.Info("Join: sent " + ev.Config.EventId + " to " + Who(r.Remote) + " (" + sealedPackage.Length / 1024 + " KB)");
                 JoinedBy?.Invoke(Who(r.Remote));
                 return HttpResponseData.Json(200, new JoinProtocol.FetchAnswer
                 {
-                    Proof = JoinProtocol.Proof(proofKey, "host", transcript),
+                    Proof = JoinProtocol.Proof(sessionKey, "host", transcript),
                     Package = Convert.ToBase64String(sealedPackage),
                 });
             }
@@ -425,8 +460,10 @@ namespace Smc.Core.Delivery
             {
                 http.Timeout = TimeSpan.FromSeconds(120);
                 http.DefaultRequestHeaders.ExpectContinue = false;
-                var hello = new JoinProtocol.Hello { ClientPub = JoinProtocol.Pub(key), ClientNonce = Convert.ToBase64String(Seal.Random(16)) };
+                var hello = new JoinProtocol.Hello { Protocol = JoinProtocol.Version, ClientPub = JoinProtocol.Pub(key), ClientNonce = Convert.ToBase64String(Seal.Random(16)) };
                 var answer = await PostAsync<JoinProtocol.HelloAnswer>(http, new Uri(baseUri, JoinProtocol.HelloPath.TrimStart('/')), hello).ConfigureAwait(false);
+                if (answer.Protocol != JoinProtocol.Version)
+                    throw new JoinException("The host runs another app version (" + (answer.AppVersion.Length > 0 ? answer.AppVersion : "older") + ") than this PC (" + AppInfo.Version + "): use the same version on every PC.");
                 if (answer.Iterations < SealKeys.MinIterations || answer.Iterations > 5_000_000) throw new JoinException("The host's answer isn't valid.");
                 byte[] salt;
                 try { salt = Convert.FromBase64String(answer.Salt); }
@@ -439,19 +476,25 @@ namespace Smc.Core.Delivery
                     if (string.IsNullOrEmpty(password)) throw new JoinException("This exam needs the event password as well as the join code.", wrongCode: true);
                     try { passwordSalt = Convert.FromBase64String(answer.PasswordSalt); }
                     catch (FormatException) { throw new JoinException("The host's answer isn't valid."); }
-                    if (passwordSalt.Length < 16 || answer.PasswordIterations < SealKeys.MinIterations || answer.PasswordIterations > 5_000_000) throw new JoinException("The host's answer isn't valid.");
+                    if (passwordSalt.Length < 16 || answer.PasswordIterations > 5_000_000) throw new JoinException("The host's answer isn't valid.");
+                    // Fewer rounds would make this PC's proof cheap to guess the password against (see the limits above).
+                    if (answer.PasswordIterations < JoinProtocol.MinPasswordIterations)
+                        throw new JoinException("That PC asks for a weaker password check than a prepared exam has: it may not be the real host.");
                 }
 
-                var codeKey = await Task.Run(() => JoinProtocol.ProofKey(JoinProtocol.CodeKey(code, salt, answer.Iterations),
-                    passwordSalt == null ? null : EventPackage.JoinSecret(password, passwordSalt, answer.PasswordIterations))).ConfigureAwait(false);
+                byte[] shared;
+                try { shared = JoinProtocol.Shared(key, answer.HostPub); }
+                catch (SealException) { throw new JoinException("The host's answer isn't valid."); }
+                var sessionKey = await Task.Run(() => JoinProtocol.SessionKey(JoinProtocol.ProofKey(JoinProtocol.CodeKey(code, salt, answer.Iterations),
+                    passwordSalt == null ? null : EventPackage.JoinSecret(password, passwordSalt, answer.PasswordIterations)), shared)).ConfigureAwait(false);
                 var transcript = JoinProtocol.Transcript(hello.ClientPub, hello.ClientNonce, answer);
                 var fetched = await PostAsync<JoinProtocol.FetchAnswer>(http, new Uri(baseUri, JoinProtocol.FetchPath.TrimStart('/')),
-                    new JoinProtocol.Fetch { Session = answer.Session, Proof = JoinProtocol.Proof(codeKey, "client", transcript) }).ConfigureAwait(false);
-                if (!JoinProtocol.Same(fetched.Proof, JoinProtocol.Proof(codeKey, "host", transcript)))
+                    new JoinProtocol.Fetch { Session = answer.Session, Proof = JoinProtocol.Proof(sessionKey, "client", transcript) }).ConfigureAwait(false);
+                if (!JoinProtocol.Same(fetched.Proof, JoinProtocol.Proof(sessionKey, "host", transcript)))
                     throw new JoinException("That PC didn't prove it knows the join code and the event password: it may not be the real host.");
                 try
                 {
-                    var keys = JoinProtocol.PackageKeys(JoinProtocol.Shared(key, answer.HostPub), transcript);
+                    var keys = JoinProtocol.PackageKeys(shared, transcript);
                     var zip = Seal.Open(keys, JoinProtocol.Label(answer.EventId), Convert.FromBase64String(fetched.Package));
                     var folder = JoinProtocol.UnpackEvent(zip, answer.EventId, eventsFolder);
                     return new JoinResult { EventFolder = folder, EventId = answer.EventId, EventName = answer.EventName, HostAppVersion = answer.AppVersion };

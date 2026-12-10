@@ -56,7 +56,12 @@ namespace Smc.App.Station
                 var hosts = await HostDiscovery.SearchAsync(package.NetworkKey, port, HostSearchWait, DeliverySettings.SearchAddress, quiet: hostSearches++ > 0);
                 if (!DeliverySettings.FindsHost) return; // settings changed meanwhile
                 var mine = hosts.Where(h => h.SameEvent).ToList();
-                otherExamHost = mine.Count == 0 ? hosts.FirstOrDefault() : null;
+                // Only the PC this station's own host was on can have "changed exam"; any other host
+                // on the network (a second contest, a rehearsal) says nothing about ours.
+                var ours = mine.Count > 0 || foundHostUrl == null ? null
+                    : hosts.FirstOrDefault(h => h.Url == foundHostUrl || (h.PcName.Length > 0 && string.Equals(h.PcName, foundHostPc, StringComparison.OrdinalIgnoreCase)));
+                otherExamHost = mine.Count == 0 ? ours ?? hosts.FirstOrDefault() : null;
+                otherExamHostIsOurs = ours != null;
                 if (mine.Count == 0)
                 {
                     if (hosts.Count > 0) Log.Warn("Host search: " + hosts.Count + " host(s) answered, none for this event (" + string.Join(", ", hosts.Select(h => h.EventName + " at " + h.Url)) + ")");
@@ -86,8 +91,11 @@ namespace Smc.App.Station
         {
             if (!DeliverySettings.FindsHost) return null;
             // The host changed exam: this station keeps its own until staff join it to the new one.
-            if (otherExamHost != null)
+            if (otherExamHost != null && otherExamHostIsOurs)
                 return "The host (" + otherExamHost.PcName + ") now runs \"" + otherExamHost.EventName + "\", not this station's exam. Staff: Ctrl+Shift+A, Network and settings, Join another event";
+            // Another host answered, but not from where this station's host was: say so without sending staff to it.
+            if (otherExamHost != null && (foundHostUrl == null || remoteUnreachable))
+                return "Looking for this exam's host on the network... (PC " + otherExamHost.PcName + " hosts another exam, \"" + otherExamHost.EventName + "\")";
             if (foundHostUrl == null) return "Looking for the host on the network...";
             return remoteUnreachable ? null : "Host: " + foundHostPc + " (" + foundHostUrl + ")";
         }

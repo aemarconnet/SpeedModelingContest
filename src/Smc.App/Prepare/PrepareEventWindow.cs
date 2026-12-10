@@ -16,7 +16,7 @@ namespace Smc.App.Prepare
 {
     /// <summary>
     /// Prepare Event (DESIGN.md 13): staff pick the drawings, answer keys and rules, set the
-    /// admin password, and get a sealed events\&lt;id&gt; folder to copy to every station.
+    /// admin password, and get a sealed events\&lt;id&gt; folder for the host to hand out.
     /// Opened with "SpeedModelingContest.exe prepare [plainEventFolder]", or from the station
     /// when it has no event. Part of the admin panel in M5.
     /// </summary>
@@ -26,7 +26,7 @@ namespace Smc.App.Prepare
 
         private readonly TextBox name, eventId, timeLimit, brainstorm, t1, t2, readme, template, consent, log;
         private readonly PartFields part1, part2;
-        private readonly CheckBox twoParts, recordProcess, replace, useHere, askPassword;
+        private readonly CheckBox twoParts, recordProcess, factorySettings, personalSettings, contestAddIns, replace, useHere, askPassword;
         private readonly PasswordBox password, confirm;
         private readonly TextBlock error, target;
         private readonly Button prepare;
@@ -45,7 +45,7 @@ namespace Smc.App.Prepare
 
             var col = Ui.Column(
                 Ui.Title("Prepare an event", 30),
-                Ui.Subtitle("Seals the drawings and answer keys with a password, so nobody can open them from the event folder. Then copy the folder to every station."));
+                Ui.Subtitle("Seals the drawings and answer keys with a password, so nobody can open them from the event folder. A host then sends the exam to every contest PC that joins it."));
 
             Section(col, "Event");
             name = Field(col, "Event name");
@@ -79,6 +79,12 @@ namespace Smc.App.Prepare
             t2 = Field(col, "Tier 2 limit (%)", "1");
             recordProcess = Check(col, "Record process shots and a video of each build", true);
 
+            Section(col, "SolidWorks on the contest PCs");
+            Hint(col, "What each contest PC does to its SolidWorks while the contest runs. Everything it changes is copied first and put back when the station is quit. These three can still be changed later, in the exam's event.json.");
+            factorySettings = Check(col, "Start SolidWorks from its factory settings, the same on every PC (at quit, the PC asks whether to put its own settings back)", true);
+            personalSettings = Check(col, "Let each person load their own SolidWorks settings before their attempt", true);
+            contestAddIns = Check(col, "Switch SolidWorks add-ins off during the contest (3Dconnexion's stays on)", true);
+
             Section(col, "Optional");
             readme = FileField(col, "Instructions shown to participants (README.TXT; empty = the app's)", "Text files (*.txt)|*.txt");
             template = FileField(col, "Part template (.prtdot; empty = SolidWorks' default)", "Part templates (*.prtdot)|*.prtdot");
@@ -91,7 +97,12 @@ namespace Smc.App.Prepare
 
             Section(col, "Output");
             replace = Check(col, "Replace an existing event with this ID (the old folder is kept, renamed)", false);
-            useHere = Check(col, "Use this event on this station", true);
+            // On by default only where this PC already is a contest station with an exam: on a fresh
+            // PC or a host, a ticked box turned the PC into a station (and started SolidWorks) as
+            // soon as the window closed, which surprised the person setting up a host.
+            var here = StationConfig.Load(EventPreparer.AppFolder);
+            var stationNow = here != null && here.Role == StationConfig.StationRole && !string.IsNullOrWhiteSpace(here.Event);
+            useHere = Check(col, "Make this PC a contest station for this exam when this window closes (leave off on the host PC)", stationNow);
             askPassword = Check(col, "Ask for the password when a station starts (off: stations open by themselves; staff actions always need it)", false);
 
             error = new TextBlock { Foreground = Ui.Brush("DangerBrush"), FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
@@ -202,6 +213,9 @@ namespace Smc.App.Prepare
                 TimeLimitSec = (int)Math.Round(minutes * 60),
                 BrainstormSec = (int)Math.Round(seconds),
                 RecordProcess = recordProcess.IsChecked == true,
+                FactorySettings = factorySettings.IsChecked == true,
+                PersonalSettings = personalSettings.IsChecked == true,
+                ContestAddIns = contestAddIns.IsChecked == true,
                 ConsentText = consent.Text.Trim().Length > 0 ? consent.Text.Trim() : null,
             };
             settings.Tiers.T1ErrPct = tier1;
@@ -243,7 +257,7 @@ namespace Smc.App.Prepare
                 password.Clear();
                 confirm.Clear();
                 MessageBox.Show(this, "The event is sealed and ready:\n" + Path.Combine(request.EventsFolder, request.Settings.EventId) +
-                    "\n\nCopy that folder to the events folder on every station.", "Event prepared", MessageBoxButton.OK, MessageBoxImage.Information);
+                    "\n\n" + EventPreparer.NextStep(request.UseOnThisStation), "Event prepared", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
@@ -291,6 +305,9 @@ namespace Smc.App.Prepare
                 t1.Text = s.Tiers.T1ErrPct.ToString("0.####", Inv);
                 t2.Text = s.Tiers.T2ErrPct.ToString("0.####", Inv);
                 recordProcess.IsChecked = s.RecordProcess;
+                factorySettings.IsChecked = s.FactorySettings;
+                personalSettings.IsChecked = s.PersonalSettings;
+                contestAddIns.IsChecked = s.ContestAddIns;
                 readme.Text = r.ReadmePath ?? "";
                 template.Text = r.TemplatePath ?? "";
                 consent.Text = s.ConsentText ?? "";

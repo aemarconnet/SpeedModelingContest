@@ -165,6 +165,7 @@ namespace Smc.App.Station
                 "Starting SolidWorks and checking the answer key" + (Event.Stages.Count > 1 ? "s" : "") + ". This can take a minute."));
             await PrepareSolidWorksSettingsAsync();
             await LoadKeysCoreAsync(selfTest: true);
+            await SaveStationSettingsAsync();
             Log.Info("Attempts start from the part template " + await sw.CheckPartTemplateAsync(Event.TemplatePath));
             SetUpDelivery();
             if (!ShowInterruptedAttempt()) ShowIdle();
@@ -205,6 +206,8 @@ namespace Smc.App.Station
 
         private void ShowIdle()
         {
+            // SolidWorks is restarting with the station's settings: that flow shows the idle screen when it is done.
+            if (restoringSettings) return;
             // A participant's SolidWorks settings go before anyone else sits down (DESIGN.md 5.5).
             if (settingsUsed && attempt == null)
             {
@@ -262,6 +265,9 @@ namespace Smc.App.Station
                 var work = package!.IsSealed ? LivePart.NewPath() : Path.Combine(Store.FolderFor(attempt.AttemptId), "work.SLDPRT");
                 attempt.LivePath = work;
                 Store.Save(attempt);
+                // From here they can change any SolidWorks option: the station's settings go back at the latest when it closes.
+                try { MarkParticipantHasSolidWorks(ownSettings: false); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Warn("Couldn't note that a participant has SolidWorks: " + ex.Message); }
                 await sw.StartPartAsync(Event.TemplatePath, attempt.AttemptId, work);
                 templateFeatures = await sw.GetTemplateFeaturesAsync();
                 recorder = Event.RecordProcess ? new ProcessRecorder(Store.FolderFor(attempt.AttemptId)) : null;
@@ -826,7 +832,12 @@ namespace Smc.App.Station
                         window.ShowToast("The admin panel opens between attempts. To stop this one: Ctrl+Shift+X.");
                         return;
                     }
-                    if (await StaffAsync("Open the admin panel", "Open") && attempt == null) OpenAdmin();
+                    if (restoringSettings)
+                    {
+                        window.ShowToast("The admin panel opens once the station is ready.");
+                        return;
+                    }
+                    if (await StaffAsync("Open the admin panel", "Open") && attempt == null && !restoringSettings) OpenAdmin();
                     break;
                 case Key.U:
                     if (attempt != null || submitting)
@@ -834,7 +845,12 @@ namespace Smc.App.Station
                         window.ShowToast("Sync with the USB stick between attempts.");
                         return;
                     }
-                    if (await StaffAsync("Sync results with a USB stick", "Sync") && attempt == null) await SyncUsbAsync();
+                    if (restoringSettings)
+                    {
+                        window.ShowToast("Sync with the USB stick once the station is ready.");
+                        return;
+                    }
+                    if (await StaffAsync("Sync results with a USB stick", "Sync") && attempt == null && !restoringSettings) await SyncUsbAsync();
                     break;
                 case Key.X:
                     if (attempt == null || submitting) return;

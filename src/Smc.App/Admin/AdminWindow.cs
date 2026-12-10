@@ -776,6 +776,7 @@ namespace Smc.App.Admin
                     exams.Items.Add(new ListBoxItem { Content = e.Describe(), Tag = e, FontWeight = e.IsActive ? FontWeights.SemiBold : FontWeights.Normal });
             }
             ShowExams();
+            string? warnedFor = null; // the exam staff were warned about: pressing again switches anyway
             var examCol = new StackPanel();
             examCol.Children.Add(Ui.Body("Every exam folder under events\\ beside the app. One is active: stations get it when they join, and its results and leaderboard are kept apart from the others'. Prepare or copy more exams into events\\ ahead of time."));
             exams.Margin = new Thickness(0, 8, 0, 0);
@@ -785,10 +786,22 @@ namespace Smc.App.Admin
                 {
                     if (!(exams.SelectedItem is ListBoxItem item) || !(item.Tag is ExamEntry exam)) { Say("Choose an exam from the list.", true); return; }
                     if (exam.IsActive) { Say(exam.Name + " is already the active exam."); return; }
-                    var busy = ctx.Host!.MidAttempt(DateTime.UtcNow);
+                    var now = DateTime.UtcNow;
+                    var busy = ctx.Host!.MidAttempt(now);
                     if (busy.Count > 0)
                     {
                         Say("Not now: " + string.Join(", ", busy.Select(b => b.StationId + " (" + b.Describe() + ")")) + ". Switch when nobody is in the middle of an attempt.", true);
+                        return;
+                    }
+                    // Out of touch in the middle of an attempt, or holding results this host hasn't received:
+                    // those results belong to the exam that runs now and have nowhere to go after the switch.
+                    var atRisk = ctx.Host.Stations.Where(b => (b.MidAttempt && !b.IsFresh(now)) || b.Waiting > 0).ToList();
+                    if (atRisk.Count > 0 && warnedFor != exam.Folder)
+                    {
+                        warnedFor = exam.Folder;
+                        Log.Warn("Admin: switching exam would leave results behind at " + string.Join(", ", atRisk.Select(b => b.StationId)));
+                        Say("Check first: " + string.Join(", ", atRisk.Select(b => b.StationId + " (" + (b.IsFresh(now) ? "" : "no heartbeat; was ") + b.Describe() + ")")) +
+                            ". Results they still hold are for the exam that runs now and won't arrive after the switch. Get them in first, or press the button again to switch anyway.", true);
                         return;
                     }
                     s.Event = exam.Folder;

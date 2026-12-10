@@ -69,6 +69,9 @@ namespace Smc.SolidWorks
                     catch (COMException ex) when (ex.ErrorCode == ServerExecFailure && attempt < 3)
                     {
                         Smc.Core.Log.Warn("SolidWorks didn't answer within Windows' start-up wait (try " + attempt + " of 3): trying again");
+                        // The SolidWorks that try started is usually still loading. Starting another
+                        // would leave two (review 2026-12-10): wait for this one and use it.
+                        app = WaitForStarting(startupTimeout);
                     }
                     catch (COMException ex)
                     {
@@ -83,6 +86,28 @@ namespace Smc.SolidWorks
             var text = app.RevisionNumber() ?? "";
             SolidWorksRevision.TryParse(text, out var revision);
             return new SwConnection(app, launched, revision, text, app.GetProcessID());
+        }
+
+        /// <summary>
+        /// After a start that Windows gave up waiting for: the SolidWorks it began, once that
+        /// answers. Null if no SolidWorks process is left, so starting one again is safe.
+        /// </summary>
+        private static ISldWorks? WaitForStarting(TimeSpan timeout)
+        {
+            var clock = Stopwatch.StartNew();
+            while (Process.GetProcessesByName("SLDWORKS").Length > 0)
+            {
+                try
+                {
+                    var app = TryAttach();
+                    if (app != null) return app;
+                }
+                catch (COMException) { } // not ready to answer yet
+                if (clock.Elapsed > timeout)
+                    throw new SwConnectException("SolidWorks is still starting and doesn't answer yet. Wait until its window is up (or close it), then try again.");
+                System.Threading.Thread.Sleep(1000);
+            }
+            return null;
         }
 
         private static ISldWorks? TryAttach()

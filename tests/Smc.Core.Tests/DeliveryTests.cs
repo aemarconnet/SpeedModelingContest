@@ -29,7 +29,7 @@ namespace Smc.Core.Tests
 
         // ------------------------------------------------------------ helpers
 
-        internal static EventPackage SealedEvent(string folder, string eventId = "expo-2026")
+        internal static EventPackage SealedEvent(string folder, string eventId = "expo-2026", int iterations = SealKeys.MinIterations)
         {
             var r = new SealRequest
             {
@@ -38,7 +38,7 @@ namespace Smc.Core.Tests
                 Keys = { Encoding.ASCII.GetBytes("SLDPRT key") },
                 Metrics = { new KeyMetrics { MassG = 100, VolumeMm3 = 37000, Material = "6061 Alloy" } },
                 Password = Password,
-                Iterations = SealKeys.MinIterations,
+                Iterations = iterations,
             };
             var ev = EventPackage.Load(EventSealer.Write(folder, r, replace: false));
             Assert.True(ev.Unlock(Password));

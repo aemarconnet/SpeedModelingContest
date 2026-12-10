@@ -2,7 +2,7 @@
 
 This guide sets up a contest from a fresh download: one **host** PC that collects results and shows the leaderboard, and one or more **stations** where people compete in SOLIDWORKS. It uses the two-part sample exam (a plate with a hole). Your own parts go into the same fields.
 
-Version 0.5.0. For the details behind each step, see [STAFF-GUIDE.TXT](../src/Smc.App/STAFF-GUIDE.TXT).
+Version 0.5.0. For the details behind each step, see [STAFF-GUIDE.TXT](../src/Smc.App/STAFF-GUIDE.TXT). For a tick-off checklist of the whole set-up and an FAQ, see [QUICK-START.md](QUICK-START.md).
 
 **You need**
 - The app: unzip `SpeedModelingContest-0.5.0.zip` on every PC. There is nothing to install.
@@ -29,11 +29,11 @@ Fill in the event name, then each part: the title participants see, the drawing 
 
 ![Prepare an event: the event and its parts](guide/images/02-prepare-event.png)
 
-Below that, set the rules: the time limit, the brainstorm (time to study the drawing before SOLIDWORKS opens; Model Mania uses 120 seconds) and the tier limits. The defaults suit most events.
+Below that, set the rules: the time limit, the brainstorm (time to study the drawing before SOLIDWORKS opens; Model Mania uses 120 seconds) and the tier limits. The defaults suit most events. Under **SolidWorks on the contest PCs**, three tick boxes decide whether each contest PC starts SOLIDWORKS from factory settings, lets people load their own settings, and switches add-ins off; whatever the station changes is copied first and put back at quit.
 
 ![Prepare an event: rules and options](guide/images/03-prepare-rules.png)
 
-Type an **admin password** twice. It protects the exam and every staff action, and it can't be recovered: write it down somewhere safe. Untick **Use this event on this station** on a PC that will be the host. Press **Prepare event**.
+Type an **admin password** twice. It protects the exam and every staff action, and it can't be recovered: write it down somewhere safe. Leave **Make this PC a contest station for this exam when this window closes** unticked on a PC that will be the host. Press **Prepare event**.
 
 The app starts SOLIDWORKS and grades each answer key against itself (each must reach Tier 1), then seals the drawings and keys so nobody can open them from the folder. The prepared exam is in `events\<event ID>` beside the app.
 
@@ -86,7 +86,7 @@ This is what each participant sees. Staff only need to step in if something goes
 
 ![Registration](guide/images/09-register.png)
 
-**Their own SOLIDWORKS settings.** This step is optional and not on their clock. A participant can load a `.sldreg` file from SOLIDWORKS' Copy Settings Wizard, set SOLIDWORKS up by hand for three minutes, or continue with the station's settings. The station puts its own settings back before the next person.
+**Their own SOLIDWORKS settings.** This step is optional and not on their clock. A participant can load a `.sldreg` file from SOLIDWORKS' Copy Settings Wizard, set SOLIDWORKS up by hand for three minutes, or continue with the station's settings. The station runs SOLIDWORKS on its factory settings, the same on every PC, and goes back to them before the next person. It copies the PC's own SOLIDWORKS settings first; when the station is quit it asks whether to put them back.
 
 ![Your SolidWorks settings](guide/images/10-solidworks-settings.png)
 

@@ -82,6 +82,23 @@ namespace Smc.Core.Events
         /// </summary>
         public bool ContestAddIns { get; set; } = true;
 
+        /// <summary>
+        /// While the station runs, SolidWorks starts from its factory settings, the same for
+        /// everyone on every PC (asked by Alex 2026-12-10). This PC's own settings are copied
+        /// first; when the station closes it asks whether to put them back (DESIGN.md 5.5).
+        /// False: SolidWorks runs with this PC's own settings, which are put back when it closes.
+        /// </summary>
+        public bool FactorySettings { get; set; } = true;
+
+        /// <summary>
+        /// Options for how a station runs, which change no score: staff may edit them in a sealed
+        /// exam's event.json (the staff guide says how), so the tamper check leaves them out.
+        /// </summary>
+        public static readonly ISet<string> StationOptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            nameof(PersonalSettings), nameof(SettingsSetupSec), nameof(ContestAddIns), nameof(FactorySettings),
+        };
+
         public TierThresholds Tiers { get; set; } = new TierThresholds();
 
         /// <summary>Optional part template, relative to the event folder; empty = SolidWorks default.</summary>

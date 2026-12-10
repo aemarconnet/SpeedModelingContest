@@ -22,7 +22,7 @@ namespace Smc.Core.Tests
         public HostJoinAndBeatTests()
         {
             Directory.CreateDirectory(dir);
-            ev = DeliveryTests.SealedEvent(Path.Combine(dir, "app", "events"));
+            ev = DeliveryTests.SealedEvent(Path.Combine(dir, "app", "events"), iterations: JoinProtocol.MinPasswordIterations); // as a prepared exam has
             store = new HostStore(new AttemptStore(Path.Combine(dir, "host")), ev);
             api = new HostApi(ev, store);
             server = new HostServer(0, api.Handle, "127.0.0.1");

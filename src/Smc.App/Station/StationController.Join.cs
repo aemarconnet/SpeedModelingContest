@@ -26,6 +26,7 @@ namespace Smc.App.Station
         private bool beating;
         private string hostVersionNote = "";
         private FoundHost? otherExamHost;   // a host answered, but for another exam than this station's
+        private bool otherExamHostIsOurs;   // ... and it is the PC this station's own host was on
 
         // ---------------------------------------------------------------- heartbeat
 
@@ -190,6 +191,8 @@ namespace Smc.App.Station
 
             var searching = false;
             var busy = false;
+            var warnedWaiting = false;
+            UIElement? page = null;
             var port = station.Host.DiscoveryPort > 0 ? station.Host.DiscoveryPort : HostDiscovery.DefaultPort;
             var searches = 0;
 
@@ -242,6 +245,17 @@ namespace Smc.App.Station
                 else if ((hosts.SelectedItem as ListBoxItem)?.Tag is FoundHost h) url = h.Url;
                 else { Problem(hosts.Items.Count == 0 ? "No host found yet. Wait for it to appear in the list, or type its address." : "Choose the host in the list."); return; }
                 if (JoinProtocol.Normalize(code.Text).Length < 8) { Problem("Type the host's join code: 8 letters and digits."); code.Focus(); return; }
+                // Results the host hasn't received belong to the exam this station runs now: they stay behind when it moves.
+                var waiting = running ? delivery?.Pending ?? 0 : 0;
+                if (waiting > 0 && !warnedWaiting)
+                {
+                    warnedWaiting = true;
+                    Log.Warn("Join another event: " + waiting + " result(s) of this station's exam haven't reached the host yet");
+                    Problem("This station still holds " + waiting + (waiting == 1 ? " result" : " results") + " its host hasn't received. " + (waiting == 1 ? "It belongs" : "They belong") +
+                            " to the exam it runs now and won't be sent after it joins another. Get " + (waiting == 1 ? "it" : "them") +
+                            " to the host first (Cancel, then wait for the host or use Ctrl+Shift+U with the USB stick). To join anyway, press Join again.");
+                    return;
+                }
 
                 busy = true;
                 go!.IsEnabled = false;
@@ -253,6 +267,13 @@ namespace Smc.App.Station
                     var typedPassword = password.Password;
                     var events = Path.Combine(AppFolder, ExamCatalog.EventsFolder);
                     var joined = await Task.Run(() => JoinClient.JoinHostAsync(url, typedCode, typedPassword, events));
+                    if (!ReferenceEquals(window.Current, page))
+                    {
+                        // Staff left this screen (Back, Cancel, a staff key) while the exam was on its way: this PC stays as it was.
+                        Log.Warn("Joined " + url + " after the Join screen was left: exam " + joined.EventId + " is in " + joined.EventFolder + ", but this PC wasn't changed to it");
+                        Problem("Joining was interrupted, so this PC wasn't changed. Press Join to try again.");
+                        return;
+                    }
                     var s = StationConfig.Load(AppFolder) ?? new StationConfig();
                     s.Role = StationConfig.StationRole;
                     s.Event = ExamCatalog.EventsFolder + "\\" + joined.EventId;
@@ -319,7 +340,8 @@ namespace Smc.App.Station
             joinSearch.Tick += (o, e) => _ = SearchAsync();
             joinSearch.Start();
             window.Title = running ? window.Title : "Speed Modeling Contest · join a contest";
-            window.Show(Ui.Page(col, 760));
+            page = Ui.Page(col, 760);
+            window.Show(page);
             _ = SearchAsync();
         }
     }

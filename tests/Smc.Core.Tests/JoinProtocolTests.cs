@@ -26,7 +26,7 @@ namespace Smc.Core.Tests
         public JoinProtocolTests()
         {
             Directory.CreateDirectory(dir);
-            ev = DeliveryTests.SealedEvent(Path.Combine(dir, "host-events"));
+            ev = DeliveryTests.SealedEvent(Path.Combine(dir, "host-events"), iterations: JoinProtocol.MinPasswordIterations); // as a prepared exam has
             service = new JoinService(ev, Code, () => now, SealKeys.MinIterations);
             server = new HostServer(0, r => service.Handle(r) ?? HttpResponseData.Json(404, new { error = "not found" }), "127.0.0.1");
             server.Start();
@@ -135,6 +135,59 @@ namespace Smc.Core.Tests
                 Assert.Equal("SMCSEAL1", Encoding.ASCII.GetString(package, 0, 8));
                 var unlock = File.ReadAllText(Path.Combine(Events(), ev.Config.EventId, EventPackage.UnlockFileName));
                 Assert.DoesNotContain(Newtonsoft.Json.Linq.JObject.Parse(unlock).Value<string>("Keys")!, wire);
+            }
+        }
+
+        [Fact]
+        public async Task AListenerCantTestGuessesAgainstWhatItRecorded()
+        {
+            // Review 2026-12-10: the proofs used to be keyed by the code and the password alone, so a
+            // recording let anyone try passwords at home. Now even the right code and password,
+            // with everything that crossed the network, don't reproduce a proof: it needs the
+            // exchange's ECDH secret, which never travels.
+            using (var tap = new Wiretap())
+            {
+                await JoinClient.JoinAsync(Url, Code, DeliveryTests.Password, Events(), tap);
+                var hello = Newtonsoft.Json.JsonConvert.DeserializeObject<JoinProtocol.Hello>(tap.Seen[0])!;
+                var answer = Newtonsoft.Json.JsonConvert.DeserializeObject<JoinProtocol.HelloAnswer>(tap.Seen[1])!;
+                var fetch = Newtonsoft.Json.JsonConvert.DeserializeObject<JoinProtocol.Fetch>(tap.Seen[2])!;
+                var fetched = Newtonsoft.Json.JsonConvert.DeserializeObject<JoinProtocol.FetchAnswer>(tap.Seen[3])!;
+                var guessKey = JoinProtocol.ProofKey(JoinProtocol.CodeKey(Code, Convert.FromBase64String(answer.Salt), answer.Iterations), ev.JoinSecret());
+                var transcript = JoinProtocol.Transcript(hello.ClientPub, hello.ClientNonce, answer);
+                Assert.NotEqual(JoinProtocol.Proof(guessKey, "client", transcript), fetch.Proof);
+                Assert.NotEqual(JoinProtocol.Proof(guessKey, "host", transcript), fetched.Proof);
+                Assert.Equal(JoinProtocol.Version, hello.Protocol);
+                Assert.Equal(JoinProtocol.Version, answer.Protocol);
+            }
+        }
+
+        [Fact]
+        public async Task AHostThatAsksForAWeakPasswordCheckGetsNoProof()
+        {
+            // A false host could ask for few key-derivation rounds to make guessing cheap: the joining PC sends it nothing.
+            var weakEvent = DeliveryTests.SealedEvent(Path.Combine(dir, "weak-events"), "weak-2026"); // the test helper's fast rounds
+            var weak = new JoinService(weakEvent, Code, () => now, SealKeys.MinIterations);
+            using (var s = new HostServer(0, r => weak.Handle(r) ?? HttpResponseData.Json(404, new { error = "not found" }), "127.0.0.1"))
+            using (var tap = new Wiretap())
+            {
+                s.Start();
+                var ex = await Assert.ThrowsAsync<JoinException>(() => JoinClient.JoinAsync("http://127.0.0.1:" + s.Port, Code, DeliveryTests.Password, Events("pc4"), tap));
+                Assert.Contains("weaker", ex.Message);
+                Assert.Equal(2, tap.Seen.Count); // the hello and its answer: no proof went out
+                Assert.Equal(0, weak.Joined);
+            }
+        }
+
+        [Fact]
+        public async Task AnotherAppVersionIsToldSoNotThatTheCodeIsWrong()
+        {
+            // What version 0.5.0 sends: a hello with no protocol number.
+            using (var http = new HttpClient())
+            {
+                var old = "{\"ClientPub\":\"AAAA\",\"ClientNonce\":\"" + Convert.ToBase64String(Seal.Random(16)) + "\"}";
+                var response = await http.PostAsync(Url + JoinProtocol.HelloPath, new StringContent(old, Encoding.UTF8, "application/json"));
+                Assert.Equal(400, (int)response.StatusCode);
+                Assert.Contains("same version", await response.Content.ReadAsStringAsync());
             }
         }
 

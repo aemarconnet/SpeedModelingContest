@@ -167,6 +167,33 @@ namespace Smc.Core.Tests
         }
 
         [Fact]
+        public void StaffCanTurnStationOptionsOffInASealedExam()
+        {
+            // The staff guide tells staff to change these three in event.json; that mustn't read as tampering (review 2026-12-10).
+            var folder = EventSealer.Write(dir, Request(), replace: false);
+            var file = Path.Combine(folder, EventConfig.FileName);
+            var json = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(file));
+            json["PersonalSettings"] = false;
+            json["SettingsSetupSec"] = 0;
+            json["ContestAddIns"] = false;
+            json["FactorySettings"] = false;
+            File.WriteAllText(file, json.ToString());
+            var edited = EventPackage.Load(folder);
+            Assert.True(edited.Unlock(Password));
+            Assert.False(edited.Config.PersonalSettings);
+            Assert.Equal(0, edited.Config.SettingsSetupSec);
+            Assert.False(edited.Config.ContestAddIns);
+            Assert.False(edited.Config.FactorySettings);
+            Assert.True(new EventConfig().FactorySettings); // on unless an event turns it off
+
+            // Anything that changes a score is still refused.
+            json["TimeLimitSec"] = 99999;
+            File.WriteAllText(file, json.ToString());
+            var ex = Assert.Throws<SealException>(() => EventPackage.Load(folder).Unlock(Password));
+            Assert.Contains("TimeLimitSec", ex.Message);
+        }
+
+        [Fact]
         public void DecryptedKeysExistOnlyUntilDisposed()
         {
             var package = EventPackage.Load(EventSealer.Write(dir, Request(), replace: false));

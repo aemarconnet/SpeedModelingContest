@@ -137,19 +137,53 @@ Participants' own SOLIDWORKS settings (version 0.5.0):
   None of it is on their clock. Tell people beforehand to bring a .sldreg
   file if they want their shortcuts.
 
-  When they finish, the screen says "Getting the station ready" while
-  SOLIDWORKS restarts with this PC's own settings. Wait for the idle
-  screen before the next person sits down. Only settings are taken from
-  a participant's file: no file locations, macros, recent files or add-ins.
+  When someone who loaded a file or set up by hand finishes, the screen
+  says "Getting the station ready" while SOLIDWORKS restarts with its
+  factory settings. Wait for the idle screen before the next person
+  sits down. Only settings are taken from a participant's file: no file
+  locations, macros, recent files or add-ins.
+
+  Factory settings: before the station starts SOLIDWORKS it copies this
+  PC's own SOLIDWORKS settings and sets SOLIDWORKS to its factory
+  settings, so everyone starts from the same SOLIDWORKS on every PC.
+  One thing is set on top of factory settings: SOLIDWORKS' Simplified
+  Interface is switched off (Education editions start with it on), so
+  everyone gets the full interface.
+  Someone who continues without their own settings can still change
+  options while modeling; those stay until the next "Getting the
+  station ready" or until the station is quit.
+
+  When the station is quit with Ctrl+Shift+Q, SOLIDWORKS is set to its
+  factory settings once more, and a question appears: put this PC's own
+  SOLIDWORKS settings back?
+    Yes   the settings this PC had before the station started SOLIDWORKS
+          come back.
+    No    SOLIDWORKS stays on factory settings. The copy is kept, and
+          the question comes again the next time the station is quit.
+          The copy is never overwritten meanwhile.
+  The copy is in data\sw-settings, in a folder named after this PC and
+  its Windows user (station-settings.reg), so an app folder copied to
+  another PC never mixes up two PCs' settings. If putting it back ever
+  fails, the app says so; as a last resort close SOLIDWORKS and
+  double-click that file.
+  Nothing is asked when the app only restarts itself (new settings,
+  another exam), or if this Windows user never ran SOLIDWORKS before.
 
   While the station runs, SOLIDWORKS starts with all add-ins off except
   3Dconnexion (space mouse). The PC's own add-in choices come back when
   the station is quit with Ctrl+Shift+Q.
 
-  To turn these off for an event, add to its event.json:
-    "personalSettings": false     no offer
-    "settingsSetupSec": 0         file only, no hands-on time
-    "contestAddIns": false        leave add-ins alone
+  PersonalSettings, ContestAddIns and FactorySettings are three tick boxes
+  in the Prepare window ("SolidWorks on the contest PCs"). To turn these
+  off afterwards for an event, change these lines in its event.json
+  (on every station; these four may be changed in a sealed exam, and a
+  line that isn't there yet may be added):
+    "PersonalSettings": false     no offer
+    "SettingsSetupSec": 0         file only, no hands-on time
+    "ContestAddIns": false        leave add-ins alone
+    "FactorySettings": false      run SOLIDWORKS with this PC's own
+                                  settings; they are put back at quit
+                                  without a question
 
 
 2. REHEARSE

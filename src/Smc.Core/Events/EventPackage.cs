@@ -287,7 +287,7 @@ namespace Smc.Core.Events
         {
             var s = JObject.Parse(sealedSettings);
             var c = JObject.Parse(current);
-            return s.Properties().Where(p => !Covers(p.Value, c[p.Name])).Select(p => p.Name).ToList();
+            return s.Properties().Where(p => !EventConfig.StationOptions.Contains(p.Name) && !Covers(p.Value, c[p.Name])).Select(p => p.Name).ToList();
         }
 
         private static bool Covers(JToken sealedValue, JToken? current)

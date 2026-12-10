@@ -545,8 +545,11 @@ text) and before the Ready screen, so before any drawing or clock:
   then, the attempt doesn't start until they close it;
 - or both (file first), or neither.
 
-None of it is on the clock. `personalSettings: false` in `event.json`
-removes the offer. It is only offered when the station started
+None of it is on the clock. `PersonalSettings: false` in `event.json`
+removes the offer. `PersonalSettings`, `SettingsSetupSec` and
+`ContestAddIns` change no score, so the tamper check on a sealed exam's
+`event.json` leaves them out and staff may edit them
+(`EventConfig.StationOptions`; review 2026-12-10). It is only offered when the station started
 SolidWorks itself: it must restart it, and it never closes a SolidWorks
 someone else opened. What they used is noted on the attempt's record.
 
@@ -561,24 +564,100 @@ macros, security, licences, add-in start-up, search and the add-in
 products' own keys, "delete" lines, and anything outside SolidWorks' key.
 
 **Putting the station's settings back** (`SwSettings`, `data\sw-settings`).
-Before a participant's settings go in, `reg export` saves the station's
-`SOLIDWORKS <year>` key and a marker file is written. SolidWorks reads
-its settings when it starts and writes them when it closes, so the save
-is taken while the station's SolidWorks runs untouched, and the restore
-is: close SolidWorks, delete the key, import the saved file, start
-SolidWorks, reload the keys. It runs when the station next returns to
-the idle screen (after the result, an abort or a cancel), with "Getting
-the station ready" on screen. After a crash the marker makes the next
-start do it; if an attempt was interrupted, that person keeps their
-settings until it ends. At quit it is done once SolidWorks has closed.
+When the station has started SolidWorks, and before anyone sits down,
+`reg export` saves the station's `SOLIDWORKS <year>` key. SolidWorks
+reads its settings when it starts and writes them when it closes, so
+the save is taken while the station's SolidWorks runs untouched. A
+marker file is written when a participant gets SolidWorks: at the start
+of every attempt (they can change options while modeling), and, marked
+"own", when they load a file or start the hands-on time (review
+2026-12-10: the save used to be taken only then, so an earlier person's
+changes could be saved as the station's). The restore is: close
+SolidWorks, delete the key, import the saved file, start SolidWorks,
+reload the keys. After someone's own settings it runs when the station
+next returns to the idle screen (after the result, an abort or a
+cancel), with "Getting the station ready" on screen; nothing else can
+take that screen over until it has worked. After a crash the marker
+makes the next start do it; if an attempt was interrupted, that person
+keeps their settings until it ends. At quit it is done once SolidWorks
+has closed, whenever a participant had SolidWorks, so the PC is left as
+it was. Not done: restarting SolidWorks after every attempt, so what
+someone changes while modeling without their own settings is still
+there for the next person until one of those restores (Alex,
+2026-12-10: keep it so).
+
+**Factory settings** (`FactorySettings`, default true; asked by Alex
+2026-12-10, replacing "put back exactly what the PC had" as the
+station's own settings). Everyone starts from the same SolidWorks on
+every PC. Before the station first starts SolidWorks it finds the
+version that will start (the program registered for
+`SldWorks.Application`), copies this PC's `SOLIDWORKS <year>` key to
+`station-settings.reg` with a `pc-settings-saved.txt` marker, and
+empties the key, so SolidWorks builds its defaults. Since then all of
+`SwSettings`' files are in `data\sw-settings\<PC>.<Windows user>`: the
+app folder is portable, and a waiting copy carried to another PC (a
+copied folder, a stick) would otherwise pass for that PC's own, whose
+settings would then be emptied without a copy. Older files found in
+`data\sw-settings` itself are moved there once. Kept in
+the key: `Security`, which holds the licence agreement the PC's user
+accepted (without it SolidWorks asks again and can't start unattended).
+The restore before the next person empties the key again instead of
+importing the saved file. When the station closes, and SolidWorks has
+closed, the key is emptied once more and a question asks whether to put
+this PC's own settings back: Yes imports the copy; No leaves factory
+settings and keeps the copy, and the question comes again at the next
+close. While a copy waits it is never overwritten, a start for another
+SolidWorks version puts it back first, and a restart the app does itself
+(settings, another exam) doesn't ask. A Windows user who never ran
+SolidWorks has nothing to copy and isn't asked. With `FactorySettings`
+false the paragraph above applies unchanged.
+
+Rule: the key is never emptied without a copy of what it held. If the
+first copy fails, the station doesn't start. While a copy waits (staff
+answered No, or the station didn't close cleanly), each later start
+also exports what the key holds then to `settings-at-last-start.reg`
+before emptying it, so settings made on top of factory settings in
+between aren't lost either; only the first copy is offered back. A
+failed restore after Yes is shown to staff, not only logged, and the
+copy stays. If SolidWorks is still running when the station closes,
+nothing is changed and staff are told to close it and close the station
+once more. Leftovers from a run without factory settings (an earlier
+version, or the option off) are handled first: a participant's settings
+give way to the saved ones before the copy is made, and an interrupted
+attempt that is resumed keeps the saved ones as the copy to offer.
+
+Checked on the real registry, 2026-12-10, SOLIDWORKS 2026 SP3.2
+Education, one PC (test host and station on 127.0.0.1, run from a
+normal PowerShell). SolidWorks started unattended from the emptied key
+in about 7 s, three times, with no licence question and no dialog in
+the way; attempts started (the installed Part.prtdot, as the PC's own
+Default Part template was). The copy was line for line the real key;
+after No the key held only `Security` and the add-in choices were back;
+a second start kept the waiting copy; the app's own restart asked
+nothing; after Yes the key and the add-in choices were byte for byte
+what they were before. Seen on factory settings: this edition starts in
+its Simplified Interface, which the PC's own settings had switched off
+(`General\Use Simplified Interface` = 0). Alex decided the same day:
+the station switches it off. `ResetToFactory(forContest: true)` writes
+that one value after emptying the key, before the station starts
+SolidWorks and before the next person; the reset at close writes
+nothing, so a PC left on factory settings (No) has SolidWorks' own
+defaults only. It is the single value set on top of factory settings;
+another needs Alex's decision.
+Not checked: other SolidWorks versions and editions, a PC whose Windows
+user never ran SolidWorks, messages dismissed for good coming back.
+Checks started from the Claude desktop app's own tools can't show any of
+this: registry writes from their processes land in a private copy, while
+the SolidWorks they start reads the real registry.
 
 **Add-ins.** With `contestAddIns` (default true), before the station
 starts SolidWorks it saves `HKCU\Software\SolidWorks\AddInsStartup` and
 sets every add-in known to SolidWorks (machine list and user list) not
 to load, except any whose title contains "3Dconnexion" (space mouse),
 which is left as it is. The saved state is put back when the station
-quits. If SolidWorks is already running when the station starts,
-neither add-ins nor the offer apply, and the log says so.
+quits with SolidWorks closed, also when it was saved by an earlier run
+that didn't close cleanly. If SolidWorks is already running when the
+station starts, neither add-ins nor the offer apply, and the log says so.
 
 Verified 2026-11-12 on the dev PC (SOLIDWORKS 2026): see 16.3.
 
@@ -1113,11 +1192,19 @@ the host shows, not the admin password.
   `hello` exchanges ephemeral ECDH P-256 public keys and nonces; the host
   answers with a salt. Both sides derive a code key (PBKDF2-SHA256,
   120,000 rounds, of the join code) and prove it over the transcript:
-  the PC first (`fetch`), then the host in its answer. The exam folder
-  travels as a zip sealed with keys made from the ECDH secret, so a
-  recording of one joining opens nothing. Ten wrong codes from one
-  address block it for five minutes. A session lives two minutes and is
-  used once.
+  the PC first (`fetch`), then the host in its answer. The proofs are
+  keyed by that key (with the password value) mixed with the exchange's
+  ECDH secret (protocol 3, review 2026-12-10), so someone who records a
+  joining can't test guesses of the code or the password against it.
+  The exam folder travels as a zip sealed with keys made from the ECDH
+  secret, so a recording of one joining opens nothing. Ten wrong codes
+  from one address block it for five minutes. A session lives two
+  minutes and is used once. Both sides send the protocol number; a PC on
+  another app version is told to use the same version, not that the code
+  is wrong. Left open (it takes a PAKE): a PC that poses as the host and
+  is picked on the Join screen gets one proof it can test password
+  guesses against offline. The joining PC refuses a host that asks for
+  fewer than 200,000 password rounds; use a long event password.
 - **What the PC gets:** the active exam's folder, written to
   `events\<event id>\`, including `event.unlock`, so it opens without
   the password (staff actions still ask for it). An earlier copy is
@@ -1129,8 +1216,9 @@ the host shows, not the admin password.
   A host that starts and finds it takes results at once with the old
   code, and asks staff: keep the code, or make a new one. A restart the
   app does itself (settings, another exam) keeps it without asking.
-- **Limit:** someone who records a joining, or poses as a host, could
-  work an 8-character code out offline with months of GPU time. Make a
+- **Limit:** a PC that poses as a host and is picked on the Join screen
+  could work a plain exam's 8-character code out offline with months of
+  GPU time (for a sealed exam: guess at the password, as above). Make a
   new code if it may have leaked.
 
 ### 11.4 Heartbeat [Built 2026-11-12, version 0.5.0]
